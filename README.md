@@ -1,4 +1,4 @@
-# Anshul Panchal · Engineering Portfolio
+# Anshul Panchal Interactive Portfolio
 
 Live site: https://anshulseam53-wq.github.io/
 
