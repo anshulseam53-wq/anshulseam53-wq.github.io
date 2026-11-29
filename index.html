@@ -9,29 +9,29 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap">
-<script>document.documentElement.setAttribute('data-theme', 'light');</script>
+<script>document.documentElement.setAttribute('data-theme', 'dark');</script>
 <style>
-/* Layout: a plain monospace page. White background, black text, grey for secondary text and rules.
+/* Layout: a plain monospace page. Black background with a field of stars, white text, grey for secondary text and rules.
    A tab bar switches between the index (name, "// now", accordions over the rocket-engine field) and one
-   view per project. Every color is a token; the page is light only by the owner's request. */
+   view per project. Every color is a token; the page is dark only by the owner's request (2026-11-29). */
 :root {
-  --bg: #ffffff;
-  --fg: #111111;
-  --ink-2: #3d3d3d;
-  --muted: #707070;
-  --line: #e4e4e4;
-  --line-strong: #c2c2c2;
-  --surface: #f6f6f6;
-  --surface-2: #eeeeee;
-  --accent: #9b9b9b;
-  --accent-ink: #555555;
-  --accent-soft: #ececec;
-  --grid: rgba(0, 0, 0, 0.035);
-  --ok: #2b7a56;
-  --warn: #946010;
-  --crit: #b2261c;
-  --on-solid: #ffffff;
-  --scrim: rgba(250, 250, 250, 0.94);
+  --bg: #000000;
+  --fg: #f0f0f0;
+  --ink-2: #c4c4c4;
+  --muted: #8f8f8f;
+  --line: #262626;
+  --line-strong: #474747;
+  --surface: #0b0b0b;
+  --surface-2: #181818;
+  --accent: #707070;
+  --accent-ink: #b0b0b0;
+  --accent-soft: #1d1d1d;
+  --grid: rgba(255, 255, 255, 0.05);
+  --ok: #5cc98f;
+  --warn: #e2aa4f;
+  --crit: #ff6f61;
+  --on-solid: #000000;
+  --scrim: rgba(0, 0, 0, 0.9);
 
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --font-sans: var(--font-mono);
@@ -49,12 +49,12 @@
   --maxw: 1120px;
   --bar-h: 48px;
   --gutter: clamp(16px, 3vw, 32px);
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--bg); scroll-padding-top: calc(var(--bar-h) + 16px); -webkit-text-size-adjust: 100%; }
+html { background: var(--bg); scroll-padding-top: calc(var(--bar-h) + 64px); -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
@@ -92,6 +92,13 @@ dl, dd { margin: 0; }
 .skip-link { position: absolute; left: 12px; top: -48px; z-index: 50; background: var(--fg); color: var(--bg); padding: 8px 12px; font-size: var(--step--1); }
 .skip-link:focus { top: calc(env(safe-area-inset-top, 0px) + 8px); }
 main:focus { outline: none; }
+main { position: relative; z-index: 1; }
+
+/* ---------- star field (js/starfield.js): a fixed canvas behind every view ---------- */
+.starfield { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; display: block; }
+/* line drawings and charts drawn on white: shown with their tones inverted so they sit on the black page */
+img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
+.fig-btn:has(img.inv) { background: #000; }
 
 /* ---------- tab bar ---------- */
 .tabbar {
@@ -131,7 +138,7 @@ main:focus { outline: none; }
 .tabs a:focus-visible { outline-offset: -4px; }
 @media (max-width: 899px) {
   .tabbar::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 28px; pointer-events: none;
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0), var(--bg)); }
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0), var(--bg)); }
 }
 
 /* ---------- views ---------- */
@@ -188,7 +195,7 @@ main:focus { outline: none; }
   margin: 2px 0 22px 5px;
   padding: 12px 0 16px 26px;
   border-left: 1px dashed var(--line-strong);
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(0, 0, 0, 0.72);
 }
 .acc-intro { font-size: var(--step--1); color: var(--muted); }
 @media (max-width: 520px) { .acc-body { padding-left: 16px; margin-left: 4px; } }
@@ -217,7 +224,7 @@ main:focus { outline: none; }
   justify-content: space-between;
   padding: 24px max(var(--gutter), env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(var(--gutter), env(safe-area-inset-left, 0px));
   border-top: 1px dashed var(--line-strong);
-  background: var(--bg);
+  background: rgba(0, 0, 0, 0.78);
   font-size: var(--step--2);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -316,7 +323,7 @@ main:focus { outline: none; }
 .proj-text p { color: var(--ink-2); }
 .proj-text ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 72ch; color: var(--ink-2); }
 .proj-text li::marker { color: var(--muted); }
-.proj-side { display: grid; gap: 18px; min-width: 0; position: sticky; top: calc(var(--bar-h) + 20px); }
+.proj-side { display: grid; gap: 18px; min-width: 0; position: sticky; top: calc(var(--bar-h) + 66px); }
 @media (max-width: 900px) { .proj-side { position: static; } }
 .spec { border-top: 1px dashed var(--line-strong); }
 .spec > div { display: grid; grid-template-columns: minmax(min-content, 1fr) auto; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px dashed var(--line); }
@@ -401,6 +408,103 @@ main:focus { outline: none; }
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
+/* ---------- interactions (js/interact.js) ---------- */
+.ix-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ix-chips .pf-chip { min-height: 28px; padding: 2px 10px; background: transparent; }
+.ix-chips .pf-chip[aria-pressed="true"] { background: var(--fg); }
+.ix-n { font-size: 0.85em; color: var(--muted); }
+.pf-chip[aria-pressed="true"] .ix-n { color: var(--bg); opacity: 0.7; }
+[hidden] { display: none !important; }
+
+/* index rows: a scan line under the row and a caret on hover or focus */
+.plist a, .mlist a { position: relative; transition: padding-left 0.25s ease; }
+.plist a::after, .mlist a::after { content: ""; position: absolute; left: 0; bottom: 0; height: 1px; width: 100%; background: linear-gradient(90deg, var(--fg), rgba(255, 255, 255, 0)); transform: scaleX(0); transform-origin: left; transition: transform 0.45s ease; }
+.plist a:hover::after, .mlist a:hover::after, .plist a:focus-visible::after, .mlist a:focus-visible::after { transform: scaleX(1); }
+.plist a:hover, .mlist a:hover { padding-left: 10px; }
+.pl-name, .ml-name { position: relative; }
+.pl-name::before, .ml-name::before { content: ">"; content: ">" / ""; position: absolute; left: -1.2em; color: var(--fg); opacity: 0; transition: opacity 0.2s ease; }
+.plist a:hover .pl-name::before, .mlist a:hover .ml-name::before { opacity: 1; }
+.plist a:hover .pl-name, .mlist a:hover .ml-name { text-decoration: none; text-shadow: 0 0 10px rgba(255, 255, 255, 0.45); }
+
+/* timeline */
+.tl { display: grid; gap: 12px; padding-bottom: 6px; }
+.tl-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.tl-play { min-width: 92px; }
+.tl-play-i { font-size: 0.8em; }
+.tl-now { font-size: var(--step--1); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg); font-variant-numeric: tabular-nums; }
+.tl-track { position: relative; height: 58px; margin: 0 16px; }
+.tl-line, .tl-prog { position: absolute; left: 0; top: 16px; height: 1px; }
+.tl-line { right: 0; background: var(--line-strong); }
+.tl-prog { width: 0; background: var(--fg); box-shadow: 0 0 8px rgba(255, 255, 255, 0.55); }
+.tl-probe { position: absolute; top: 16px; left: 0; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 4px rgba(255, 255, 255, 0.45); pointer-events: none; }
+.tl-stop { position: absolute; top: 0; width: 46px; height: 58px; margin-left: -23px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; transition: opacity 0.3s ease; }
+.tl-dot { position: absolute; left: 50%; top: 16px; width: 11px; height: 11px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--bg); transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s ease; }
+.tl-lab { position: absolute; left: 50%; top: 30px; transform: translateX(-50%); font-size: var(--step--2); letter-spacing: 0.04em; white-space: nowrap; font-variant-numeric: tabular-nums; transition: color 0.3s ease; }
+.tl-stop.lit .tl-dot { background: var(--fg); border-color: var(--fg); }
+.tl-stop.lit .tl-lab { color: var(--ink-2); }
+.tl-stop.sel .tl-dot, .tl-stop:hover .tl-dot, .tl-stop.hov .tl-dot { transform: scale(1.45); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.12), 0 0 14px rgba(255, 255, 255, 0.5); }
+.tl-stop.sel .tl-lab, .tl-stop:hover .tl-lab { color: var(--fg); }
+.tl-stop.dim { opacity: 0.28; }
+.tl-stop:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
+.tl-stop.ping .tl-dot::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid #fff; animation: tl-ping 0.9s ease-out forwards; }
+@keyframes tl-ping { from { transform: scale(1); opacity: 0.9; } to { transform: scale(3.4); opacity: 0; } }
+.tl-scrub { width: calc(100% - 18px); margin: -10px 9px 0; }
+.tl-card { display: grid; gap: 4px; min-height: 5.6em; padding: 12px 14px; border: 1px dashed var(--line-strong); background: rgba(0, 0, 0, 0.6); font-size: var(--step--1); color: var(--ink-2); }
+.tl-card b { color: var(--fg); font-weight: 500; }
+.tl-card-t { font-size: var(--step--2); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.tl-card.swap { animation: tl-swap 0.45s ease; }
+@keyframes tl-swap { from { opacity: 0; transform: translateY(6px); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+.tl-filter { margin-top: 2px; }
+.timeline li { position: relative; cursor: pointer; transition: opacity 0.35s ease, color 0.35s ease; }
+.timeline li:not(.lit) { opacity: 0.35; }
+.timeline li.dim { opacity: 0.16; }
+.timeline li.sel, .timeline li.hov { color: var(--fg); }
+.timeline li.sel time, .timeline li.hov time { color: var(--fg); }
+.timeline li.sel::before { content: ""; position: absolute; left: -16px; top: 15px; width: 6px; height: 6px; border-radius: 50%; background: var(--fg); box-shadow: 0 0 8px rgba(255, 255, 255, 0.6); }
+@media (max-width: 420px) { .tl-stop:not(.sel) .tl-lab { opacity: 0; } .tl-track { margin: 0 10px; } }
+
+/* toolchain highlighting */
+.ix-sum { margin-top: -6px; }
+.matrix td, .matrix th { transition: background 0.2s ease, opacity 0.2s ease, color 0.2s ease; }
+.matrix tbody th[tabindex] { cursor: default; }
+.matrix tbody th[tabindex]:focus-visible { outline: 1px solid var(--fg); outline-offset: -3px; }
+.matrix thead th.ix-hd, .matrix thead th.ix-col { color: var(--fg); }
+.matrix .ix-col { background: var(--surface-2) !important; }
+.matrix tr.ix-dim > * { opacity: 0.3; }
+.matrix tr.ix-hit .ix-col .dot, .matrix tr.ix-row .dot { box-shadow: 0 0 8px rgba(255, 255, 255, 0.8); transform: scale(1.3); }
+.matrix td .dot { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+
+/* about: spotlight over the facts */
+.facts li { cursor: default; transition: opacity 0.35s ease; position: relative; }
+.facts.ix-spotting li:not(.ix-spot) { opacity: 0.4; }
+.facts li.ix-spot > span:last-child { color: var(--fg); }
+.facts li.ix-spot::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 1px; width: 100%; background: var(--fg); transform-origin: left; animation: ix-bar 3.2s linear; }
+@keyframes ix-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.facts li:focus-visible { outline: 1px solid var(--fg); outline-offset: 3px; }
+.ix-row-hl { transition: background 0.2s ease, padding 0.2s ease; }
+.ix-row-hl:hover { background: var(--surface-2); padding-inline: 8px; }
+
+/* project views: section rail, collapsible blocks, reveal on scroll */
+.ix-rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--bar-h) + 1px); z-index: 20; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 8px 0; margin-block: -8px; background: rgba(0, 0, 0, 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-bottom: 1px dashed var(--line); }
+.ix-rail::-webkit-scrollbar { display: none; }
+.ix-rail a { flex: none; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; font-size: var(--step--2); letter-spacing: 0.08em; color: var(--muted); text-decoration: none; border: 1px solid transparent; }
+.ix-rail a:hover { color: var(--fg); border-color: var(--line-strong); }
+.ix-rail a[aria-current="true"] { color: var(--bg); background: var(--fg); }
+.ix-tog { all: unset; display: inline-flex; align-items: baseline; gap: 10px; cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+.ix-tog::after { content: "−"; content: "−" / ""; color: var(--fg); letter-spacing: 0; }
+.ix-tog[aria-expanded="false"]::after { content: "+"; content: "+" / ""; }
+.ix-tog:hover { color: var(--fg); }
+.ix-tog:focus-visible { outline: 1px solid var(--fg); outline-offset: 3px; }
+.ix-blk-body { display: grid; gap: 10px; }
+.ix-rv { opacity: 0; transform: translateY(16px); transition: opacity 0.7s ease, transform 0.7s ease; }
+.ix-rv.ix-in { opacity: 1; transform: none; }
+.fig-btn img { transition: transform 0.6s ease, filter 0.3s ease; }
+.fig-btn:hover img { transform: scale(1.025); }
+.titleblock > div { transition: background 0.2s ease; }
+.titleblock > div:hover { background: var(--surface-2); }
+.tl-stop.first .tl-lab { transform: translateX(-28%); }
+.tl-stop.last .tl-lab { transform: translateX(-72%); }
+
 </style>
 <link rel="canonical" href="https://anshulseam53-wq.github.io/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230a0b0d'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='13' font-weight='600' text-anchor='middle' fill='%23e6eaf0'%3EAP%3C/text%3E%3C/svg%3E">
@@ -442,7 +546,7 @@ main:focus { outline: none; }
   <div class="home-col">
     <h1 id="home-title" tabindex="-1">anshul panchal</h1>
     <p class="home-role">aerospace engineering (honors) <span class="nw">@ embry-riddle</span></p>
-    <p class="home-tag">“the most unorthodox approaches<br>lead to extraordinary experiences.”</p>
+    <p class="home-tag">the most unorthodox approaches<br>lead to extraordinary experiences.</p>
     <p class="home-label"><span aria-hidden="true">// </span>now</p>
     <p><a class="home-now" href="#cypher-os">cypher os <span aria-hidden="true">→</span></a></p>
     <div class="acc">
@@ -661,11 +765,11 @@ main:focus { outline: none; }
         <figcaption><b><span class="nw">FIG WZM-3</span></b> · Fog visualization, close-up.</figcaption>
       </figure>
       <figure class="fig fig--wide">
-        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-exploded.png" data-cap="Exploded schematic (not to scale): desktop fan, conditioning housing, honeycomb inserts A and B, contraction, transparent test section, outlet diffuser."><img src="img/woozoom-exploded.png" alt="Monochrome exploded schematic of the tunnel's seven components along the airflow direction." width="2400" height="1120" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-exploded.png" data-cap="Exploded schematic (not to scale): desktop fan, conditioning housing, honeycomb inserts A and B, contraction, transparent test section, outlet diffuser."><img class="inv" src="img/woozoom-exploded.png" alt="Monochrome exploded schematic of the tunnel's seven components along the airflow direction." width="2400" height="1120" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG WZM-4</span></b> · Exploded schematic.</figcaption>
       </figure>
       <figure class="fig fig--twothird">
-        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-injector-evolution.png" data-cap="Fog-source evolution: a single mist barrel, then a triple-barrel collector whose wet passages clogged, and the separate 10-outlet distribution rake."><img src="img/woozoom-injector-evolution.png" alt="Monochrome schematic of a single mist barrel, a three-barrel collector, and a ten-outlet rake." width="2400" height="1510" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-injector-evolution.png" data-cap="Fog-source evolution: a single mist barrel, then a triple-barrel collector whose wet passages clogged, and the separate 10-outlet distribution rake."><img class="inv" src="img/woozoom-injector-evolution.png" alt="Monochrome schematic of a single mist barrel, a three-barrel collector, and a ten-outlet rake." width="2400" height="1510" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG WZM-5</span></b> · From one mist barrel to a fog rake.</figcaption>
       </figure>
       <figure class="fig fig--third">
@@ -673,11 +777,11 @@ main:focus { outline: none; }
         <figcaption><b><span class="nw">FIG WZM-6</span></b> · Triple-barrel collector.</figcaption>
       </figure>
       <figure class="fig fig--half">
-        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-straightener-charts.jpg" data-cap="Straightener cell shapes at equal 25 mm² open area: wetted perimeter, and open-area fraction versus shared wall thickness."><img src="img/woozoom-straightener-charts.jpg" alt="Two charts: wetted perimeter for triangle, square and hexagon cells, and open-area fraction falling with wall thickness." width="1137" height="513" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-straightener-charts.jpg" data-cap="Straightener cell shapes at equal 25 mm² open area: wetted perimeter, and open-area fraction versus shared wall thickness."><img class="inv" src="img/woozoom-straightener-charts.jpg" alt="Two charts: wetted perimeter for triangle, square and hexagon cells, and open-area fraction falling with wall thickness." width="1137" height="513" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG WZM-7</span></b> · Cell-shape study.</figcaption>
       </figure>
       <figure class="fig fig--half">
-        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-cfd-streamlines.jpg" data-cap="Streamlines from a qualitative CFD run on the CAD geometry; not fan-driven airflow."><img src="img/woozoom-cfd-streamlines.jpg" alt="Streamlines colored by speed through the tunnel body, fastest in the narrow test section." width="1932" height="648" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="wzm" data-full="img/woozoom-cfd-streamlines.jpg" data-cap="Streamlines from a qualitative CFD run on the CAD geometry; not fan-driven airflow."><img class="inv" src="img/woozoom-cfd-streamlines.jpg" alt="Streamlines colored by speed through the tunnel body, fastest in the narrow test section." width="1932" height="648" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG WZM-8</span></b> · CFD streamlines (qualitative).</figcaption>
       </figure>
     </div>
@@ -764,7 +868,7 @@ main:focus { outline: none; }
         <figcaption><b><span class="nw">FIG AXY-6</span></b> · Concept clip (AI-generated video, 8 s, silent); not AXYS simulator output.</figcaption>
       </figure>
       <figure class="fig fig--half">
-        <button class="fig-btn" type="button" data-group="axy" data-full="img/axys-workflow.png" data-cap="AXYS Labs workflow: choose components, build and save a virtual assembly, run a two-axis TVC simulation, review and compare, then export or generate the control-software starter."><img src="img/axys-workflow.png" alt="Workflow diagram from choosing components through simulation and review to export, with hardware validation pending." width="2400" height="450" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="axy" data-full="img/axys-workflow.png" data-cap="AXYS Labs workflow: choose components, build and save a virtual assembly, run a two-axis TVC simulation, review and compare, then export or generate the control-software starter."><img class="inv" src="img/axys-workflow.png" alt="Workflow diagram from choosing components through simulation and review to export, with hardware validation pending." width="2400" height="450" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG AXY-7</span></b> · Student workflow.</figcaption>
       </figure>
     </div>
@@ -949,7 +1053,7 @@ main:focus { outline: none; }
     </div>
     <div class="figs">
       <figure class="fig fig--wide">
-        <button class="fig-btn" type="button" data-group="ap3x" data-full="img/ap3x-workflow.png" data-cap="AP3X general workflow (theoretical, under development): main path, automatic loops and the loop after physical testing."><img src="img/ap3x-workflow.png" alt="Flowchart from requirements through sizing, geometry, meshing and parallel analyses to verification, release, optimizer or no feasible design." width="1600" height="1280" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="ap3x" data-full="img/ap3x-workflow.png" data-cap="AP3X general workflow (theoretical, under development): main path, automatic loops and the loop after physical testing."><img class="inv" src="img/ap3x-workflow.png" alt="Flowchart from requirements through sizing, geometry, meshing and parallel analyses to verification, release, optimizer or no feasible design." width="1600" height="1280" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG AP3X-1</span></b> · General workflow (theoretical, in development).</figcaption>
       </figure>
       <figure class="fig fig--twothird">
@@ -961,7 +1065,7 @@ main:focus { outline: none; }
         <figcaption><b><span class="nw">FIG AP3X-3</span></b> · Separate verdicts.</figcaption>
       </figure>
       <figure class="fig fig--half">
-        <button class="fig-btn" type="button" data-group="ap3x" data-full="img/ap3x-energy.png" data-cap="Electrothermal golden case: 100 J electrical input, about 63.2 J stored and 36.8 J rejected over 10 s, with the energy-balance residual within ±7e-13 J."><img src="img/ap3x-energy.png" alt="Two plots: accumulated electrical input, rejected heat and stored energy over 10 seconds, and an energy-balance residual of order 1e-13 joules." width="1080" height="624" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="ap3x" data-full="img/ap3x-energy.png" data-cap="Electrothermal golden case: 100 J electrical input, about 63.2 J stored and 36.8 J rejected over 10 s, with the energy-balance residual within ±7e-13 J."><img class="inv" src="img/ap3x-energy.png" alt="Two plots: accumulated electrical input, rejected heat and stored energy over 10 seconds, and an energy-balance residual of order 1e-13 joules." width="1080" height="624" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG AP3X-4</span></b> · Energy accounting check.</figcaption>
       </figure>
     </div>
@@ -1024,7 +1128,7 @@ main:focus { outline: none; }
         <figcaption><b><span class="nw">FIG SPK-1</span></b> · SpikePRO 1 CAD.</figcaption>
       </figure>
       <figure class="fig fig--half">
-        <button class="fig-btn" type="button" data-group="spk" data-full="img/spikepro-patent-fig1-3.jpg" data-cap="Provisional application drawing sheet, Figs 1–3: the cover compacted at rest, and stretched on a spike shoe with the elastic activated."><img src="img/spikepro-patent-fig1-3.jpg" alt="Patent drawing sheet with three photos: the cover folded at rest and the cover stretched on a track spike." width="2160" height="1620" loading="lazy" decoding="async"></button>
+        <button class="fig-btn" type="button" data-group="spk" data-full="img/spikepro-patent-fig1-3.jpg" data-cap="Provisional application drawing sheet, Figs 1–3: the cover compacted at rest, and stretched on a spike shoe with the elastic activated."><img class="inv" src="img/spikepro-patent-fig1-3.jpg" alt="Patent drawing sheet with three photos: the cover folded at rest and the cover stretched on a track spike." width="2160" height="1620" loading="lazy" decoding="async"></button>
         <figcaption><b><span class="nw">FIG SPK-2</span></b> · Elastic mechanism, from the filing drawings.</figcaption>
       </figure>
     </div>
@@ -1330,6 +1434,186 @@ main:focus { outline: none; }
   };
   if (document.readyState === 'complete') setTimeout(mountAll, 0);
   else { document.addEventListener('DOMContentLoaded', mountAll); window.addEventListener('load', mountAll); }
+})();
+
+</script>
+<script>
+/* js/starfield.js */
+/* Star field: a fixed canvas behind every view, kept sparse and kept out of the way of reading.
+   Stars fade out near every line of text, image, figure, lab panel, control and the rocket figure on the
+   index, so they only show in the empty space around the content. They twinkle slowly, drift a little with
+   scrolling and the pointer (nearer stars move more), and now and then a meteor crosses an empty patch.
+   With reduced motion the stars stay still (redrawn on scroll so they still keep clear of the text).
+   Drawing pauses while the tab is hidden. */
+(function () {
+  'use strict';
+  if (!document.body || !document.createElement('canvas').getContext) return;
+  var cv = document.createElement('canvas');
+  cv.className = 'starfield';
+  cv.setAttribute('aria-hidden', 'true');
+  document.body.insertBefore(cv, document.body.firstChild);
+  var ctx = cv.getContext('2d');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var W = 0, H = 0, DPR = 1, stars = [], seed = 1129;
+  function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  var TINTS = ['255,255,255', '255,255,255', '255,255,255', '214,226,255', '255,236,214'];
+  var px = 0, py = 0, tpx = 0, tpy = 0, meteor = null, nextMeteor = 5 + Math.random() * 6;
+
+  /* ---- keep-clear areas: [x0, y0, x1, y1]; doc = page coordinates, fix = viewport coordinates ---- */
+  var PAD = 14, FADE = 46;
+  var doc = [], fix = [], vis = [];
+  var WHOLE = '.lab, .fig, .scroll-x, .tl-track, .tl-card, .ix-chips, .ix-rail, .tl-scrub, .tl-bar, img, video, canvas:not(.starfield):not(.hf-canvas), .spec, .tags, .titleblock';
+  function push(list, r, ox, oy) { if (r.width > 0 && r.height > 0) list.push([r.left + ox - PAD, r.top + oy - PAD, r.right + ox + PAD, r.bottom + oy + PAD]); }
+  function collect() {
+    doc = []; fix = [];
+    var sx = window.scrollX || 0, sy = window.scrollY || 0;
+    var view = document.querySelector('[data-view]:not([hidden])') || document.querySelector('main') || document.body;
+    var scopes = [view, document.querySelector('.foot')];
+    var range = document.createRange();
+    scopes.forEach(function (scope) {
+      if (!scope) return;
+      var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, null), n, i, rs;
+      while ((n = walker.nextNode())) {
+        if (!/\S/.test(n.nodeValue)) continue;
+        var p = n.parentElement;
+        if (!p || p.closest(WHOLE)) continue;          // those are cleared as whole boxes below
+        range.selectNodeContents(n);
+        rs = range.getClientRects();
+        for (i = 0; i < rs.length; i++) push(doc, rs[i], sx, sy);
+      }
+      Array.prototype.forEach.call(scope.querySelectorAll(WHOLE), function (el) {
+        if (el.parentElement && el.parentElement.closest(WHOLE)) return;
+        push(doc, el.getBoundingClientRect(), sx, sy);
+      });
+    });
+    var hf = view.querySelector && view.querySelector('.home-field');
+    if (hf && hf.__pfLayout && hf.__pfLayout.box) {
+      var b = hf.__pfLayout.box, rr = hf.getBoundingClientRect();
+      var fixed = getComputedStyle(hf).position === 'fixed';
+      var list = fixed ? fix : doc, ox = rr.left + (fixed ? 0 : sx), oy = rr.top + (fixed ? 0 : sy);
+      list.push([b[0] + ox, b[1] + oy, b[2] + ox, b[3] + oy]);
+    }
+    if (reduce) draw(0);
+  }
+  function visible(sy) {                                 // the keep-clear boxes near the viewport, in viewport px
+    vis = [];
+    var i, b, m = FADE;
+    for (i = 0; i < doc.length; i++) {
+      b = doc[i];
+      if (b[3] - sy < -m || b[1] - sy > H + m) continue;
+      vis.push([b[0], b[1] - sy, b[2], b[3] - sy]);
+    }
+    for (i = 0; i < fix.length; i++) vis.push(fix[i]);
+  }
+  function clearance(x, y) {                             // 0 inside a box, rising to 1 at FADE px away
+    var d = FADE;
+    for (var i = 0; i < vis.length; i++) {
+      var b = vis[i];
+      var dx = x < b[0] ? b[0] - x : x > b[2] ? x - b[2] : 0;
+      if (dx >= d) continue;
+      var dy = y < b[1] ? b[1] - y : y > b[3] ? y - b[3] : 0;
+      if (dy >= d) continue;
+      var dist = dx && dy ? Math.sqrt(dx * dx + dy * dy) : dx + dy;
+      if (dist < d) { d = dist; if (d <= 0) return 0; }
+    }
+    var u = d / FADE;
+    return u * u * (3 - 2 * u);
+  }
+
+  function build() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    var n = Math.round(Math.max(90, Math.min(420, W * H / 3200)));
+    stars = []; seed = 1129;
+    for (var i = 0; i < n; i++) {
+      var z = rnd(), big = rnd() < 0.03;                  // z: 0 far .. 1 near
+      stars.push({
+        x: rnd() * W, y: rnd() * H, z: z,
+        r: big ? 1.2 + rnd() * 0.6 : 0.35 + z * 0.8,
+        a: big ? 0.9 : 0.22 + z * 0.5 + rnd() * 0.15,
+        tw: 0.25 + rnd() * 1.1, ph: rnd() * 6.283, amp: 0.15 + rnd() * 0.45,
+        big: big, c: TINTS[Math.floor(rnd() * TINTS.length)]
+      });
+    }
+  }
+
+  function draw(t) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    var sy = window.scrollY || 0;
+    visible(sy);
+    var drift = reduce ? 0 : sy;
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i];
+      var depth = 0.15 + 0.85 * s.z;
+      var x = s.x + px * 10 * depth, y = s.y - drift * 0.06 * depth + py * 8 * depth;
+      y = ((y % H) + H) % H; x = ((x % W) + W) % W;
+      var k = clearance(x, y);
+      if (k <= 0.02) continue;
+      var a = (reduce ? s.a : s.a * (1 - s.amp * (0.5 + 0.5 * Math.sin(t * s.tw + s.ph)))) * k;
+      ctx.fillStyle = 'rgba(' + s.c + ',' + a.toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(x, y, s.r, 0, 6.2832); ctx.fill();
+      if (s.big && k > 0.9) {                             // a faint cross on the brightest stars
+        ctx.strokeStyle = 'rgba(' + s.c + ',' + (a * 0.35).toFixed(3) + ')';
+        ctx.lineWidth = 0.6;
+        ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5); ctx.stroke();
+      }
+    }
+    if (meteor) {
+      var m = meteor, u = (t - m.t0) / m.dur;
+      if (u >= 1) meteor = null;
+      else {
+        var hx = m.x + m.dx * u, hy = m.y + m.dy * u, fade = Math.sin(Math.PI * u) * clearance(hx, hy);
+        if (fade > 0.02) {
+          var g = ctx.createLinearGradient(hx, hy, hx - m.dx * 0.18, hy - m.dy * 0.18);
+          g.addColorStop(0, 'rgba(255,255,255,' + (0.85 * fade).toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.strokeStyle = g; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx - m.dx * 0.18, hy - m.dy * 0.18); ctx.stroke();
+        }
+      }
+    }
+  }
+
+  var last = 0, raf = 0, clock = 0;
+  function frame(ms) {
+    raf = requestAnimationFrame(frame);
+    if (ms - last < 32) return;                           // about 30 frames a second is plenty for twinkling
+    var dt = Math.min(0.1, (ms - last) / 1000); last = ms; clock += dt;
+    px += (tpx - px) * 0.04; py += (tpy - py) * 0.04;
+    nextMeteor -= dt;
+    if (nextMeteor <= 0 && !meteor) {
+      var ang = (20 + Math.random() * 25) * Math.PI / 180, len = Math.min(W, H) * (0.3 + Math.random() * 0.25);
+      meteor = { x: Math.random() * W * 0.8, y: Math.random() * H * 0.45, dx: Math.cos(ang) * len, dy: Math.sin(ang) * len, t0: clock, dur: 0.9 };
+      nextMeteor = 8 + Math.random() * 10;
+    }
+    draw(clock);
+  }
+  function start() { if (!raf && !reduce) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+
+  // re-measure the keep-clear areas whenever the layout may have moved
+  var ct = 0;
+  function later(ms) { clearTimeout(ct); ct = setTimeout(collect, ms == null ? 160 : ms); }
+  build(); draw(0); start();
+  var rt = 0;
+  window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { build(); collect(); draw(clock); }, 140); });
+  window.addEventListener('hashchange', function () { later(320); });
+  window.addEventListener('load', function () { later(60); later(600); });
+  document.addEventListener('toggle', function () { later(); }, true);
+  document.addEventListener('click', function () { later(); }, true);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { later(30); });
+  if ('ResizeObserver' in window) { var mainEl = document.querySelector('main'); if (mainEl) new ResizeObserver(function () { later(); }).observe(mainEl); }
+  if (reduce) { var sq = 0; window.addEventListener('scroll', function () { if (!sq) sq = requestAnimationFrame(function () { sq = 0; draw(0); }); }, { passive: true }); }
+  window.addEventListener('pointermove', function (e) { tpx = e.clientX / W - 0.5; tpy = e.clientY / H - 0.5; }, { passive: true });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else start(); });
+  later(0);
+  window.__starfield = {                                  // read by checks
+    count: function () { return stars.length; }, running: function () { return !!raf; },
+    boxes: function () { return doc.length + fix.length; }, clear: function (x, y) { visible(window.scrollY || 0); return clearance(x, y); },
+    recollect: collect
+  };
 })();
 
 </script>
@@ -1757,8 +2041,17 @@ main:focus { outline: none; }
         }
         nodes.push(row);
       }
+      // the area the figure and its labels take (canvas px), kept clear by the star field
+      var box;
+      if (vert) {
+        var hE = (DMAX.re + 0.45) * S, topY = HY - GAPNE - 3 * LG - 2.5 * FS - 8;
+        box = [HX - Math.max(2 * SP + RN, 1.6 * hE) - 16, topY - 10, HX + hE + 22 + READW + 16, H];
+      } else {
+        var nb = narrowBoxes(S, HX, HY);
+        box = [nb[0][0] - 12, nb[3][1] - 10, W, Math.max(nb[0][3], nb[1][3]) + 12];
+      }
       root.__pfLayout = { vert: vert, S: Math.round(S * 100) / 100, hx: Math.round(HX), hy: Math.round(HY), W: W, H: H,
-        xFree: Math.round(xFree), aeMax: Math.round((DMAX.xe - X_HEAD) * S) };   // read by checks
+        xFree: Math.round(xFree), aeMax: Math.round((DMAX.xe - X_HEAD) * S), box: box.map(Math.round) };   // read by checks and the star field
       var n = vert ? [300, 32, 240] : W <= 520 ? [120, 14, 90] : [180, 20, 150];
       alloc(n[0], n[1], n[2]);
     }
@@ -8958,6 +9251,364 @@ PF.register('spikepro-evolution', function mount(root) {
 
 </script>
 <script>
+/* js/interact.js */
+/* Interactions layered over the static page. Without JavaScript the page reads the same, just still.
+   Index: project status filter, model filter, an animated timeline (play, scrub, click a date, filter by
+   project), toolchain highlighting by project or tool, and a spotlight over the about facts.
+   Project views: a section rail that follows the scroll, collapsible text blocks, sections that reveal
+   as they scroll in, and key figures that count up the first time they are seen. */
+(function () {
+  'use strict';
+  function $(s, e) { return (e || document).querySelector(s); }
+  function $$(s, e) { return Array.prototype.slice.call((e || document).querySelectorAll(s)); }
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k === 'html') el.innerHTML = attrs[k];
+      else el.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) el.appendChild(c); });
+    return el;
+  }
+  var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var hasIO = 'IntersectionObserver' in window;
+  function smooth(t) { return t * t * (3 - 2 * t); }
+  function relayoutField() {                        // narrow screens: the engine figure avoids the text
+    var f = $('.home-field');
+    if (f && f.__pfRelayout && window.innerWidth < 900) setTimeout(function () { f.__pfRelayout(); }, 60);
+  }
+
+  /* A row of single-choice chips; "all" first. onPick(key or null). */
+  function chipBar(label, opts, onPick) {
+    var bar = h('div', { class: 'ix-chips', role: 'group', 'aria-label': label });
+    var btns = [];
+    function pick(key) {
+      btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-key') === (key || ''))); });
+      onPick(key || null);
+    }
+    [{ key: '', text: 'all' }].concat(opts).forEach(function (o) {
+      var b = h('button', { type: 'button', class: 'pf-chip', 'data-key': o.key, 'aria-pressed': String(o.key === '') }, [
+        document.createTextNode(o.text), o.n != null ? h('span', { class: 'ix-n', text: String(o.n) }) : null]);
+      b.addEventListener('click', function () { pick(b.getAttribute('aria-pressed') === 'true' && o.key ? '' : o.key); });
+      btns.push(b); bar.appendChild(b);
+    });
+    bar.pick = pick;
+    return bar;
+  }
+  function countBy(arr, fn) { var o = {}, order = []; arr.forEach(function (x) { var k = fn(x); if (!(k in o)) { o[k] = 0; order.push(k); } o[k]++; }); return order.map(function (k) { return { key: k, n: o[k] }; }); }
+
+  /* ---------- index: projects, filtered by status ---------- */
+  (function projects() {
+    var body = $('#projects > .acc-body');
+    if (!body) return;
+    var rows = $$('.plist > li', body);
+    var NAMES = { active: 'active', prototype: 'prototype', testing: 'testing', proposal: 'proposal', filed: 'filed', concept: 'concept' };
+    function key(li) { var s = $('.status', li); return s ? s.getAttribute('data-status') : 'other'; }
+    var bar = chipBar('Filter projects by status', countBy(rows, key).map(function (c) { return { key: c.key, text: NAMES[c.key] || c.key, n: c.n }; }), function (k) {
+      rows.forEach(function (li) { li.hidden = !!k && key(li) !== k; });
+      $$('.plist', body).forEach(function (ul) {   // hide the "also built" label when its list is empty
+        var lab = ul.previousElementSibling, empty = $$(':scope > li', ul).every(function (li) { return li.hidden; });
+        ul.hidden = empty;
+        if (lab && lab.classList.contains('home-label')) lab.hidden = empty;
+      });
+      relayoutField();
+    });
+    body.insertBefore(bar, body.firstChild);
+  })();
+
+  /* ---------- index: models, filtered by project ---------- */
+  (function models() {
+    var body = $('#models > .acc-body');
+    if (!body) return;
+    var rows = $$('.mlist > li', body);
+    function key(li) { return ($('.ml-proj', li) || {}).textContent || ''; }
+    var bar = chipBar('Filter models by project', countBy(rows, key).map(function (c) { return { key: c.key, text: c.key, n: c.n }; }), function (k) {
+      rows.forEach(function (li) { li.hidden = !!k && key(li) !== k; });
+      relayoutField();
+    });
+    var intro = $('.acc-intro', body);
+    body.insertBefore(bar, intro ? intro.nextSibling : body.firstChild);
+  })();
+
+  /* ---------- index: timeline ---------- */
+  (function timeline() {
+    var det = $('#timeline'), ol = det && $('ol.timeline', det);
+    if (!ol) return;
+    var DISPLAY = { cypher: 'cypher os', 'embry-riddle': 'embry-riddle' };
+    function norm(t) { return t.toLowerCase().trim().split(/\s+/)[0].replace(/[^a-z0-9-]/g, ''); }
+    var items = $$(':scope > li', ol).map(function (li, i) {
+      var tm = $('time', li), names = [];
+      $$('b', li).forEach(function (b) { var k = norm(b.textContent); if (names.indexOf(k) < 0) names.push(k); });
+      var d = tm.getAttribute('datetime');
+      return { i: i, li: li, label: tm.textContent, short: tm.textContent.slice(0, 3) + ' ’' + d.slice(2, 4), names: names,
+        text: $('div', li).textContent.replace(/\s+/g, ' ').trim(), html: $('div', li).innerHTML };
+    });
+    var N = items.length, last = N - 1;
+    if (N < 2) return;
+    var all = [];
+    items.forEach(function (it) { it.names.forEach(function (k) { if (all.indexOf(k) < 0) all.push(k); }); });
+
+    var play = h('button', { type: 'button', class: 'pf-btn pf-btn--sm tl-play', 'aria-label': 'Play the timeline' }, [h('span', { class: 'tl-play-i', 'aria-hidden': 'true', text: '▶' }), h('span', { class: 'tl-play-t', text: 'play' })]);
+    var now = h('span', { class: 'tl-now', 'aria-hidden': 'true' });
+    var track = h('div', { class: 'tl-track' }, [h('div', { class: 'tl-line' }), h('div', { class: 'tl-prog' }), h('div', { class: 'tl-probe' })]);
+    var prog = $('.tl-prog', track), probe = $('.tl-probe', track);
+    var stops = items.map(function (it) {
+      var b = h('button', { type: 'button', class: 'tl-stop' + (it.i === 0 ? ' first' : it.i === last ? ' last' : ''), style: 'left:' + (it.i / last * 100) + '%', 'aria-label': it.label + ': ' + it.text },
+        [h('span', { class: 'tl-dot', 'aria-hidden': 'true' }), h('span', { class: 'tl-lab', 'aria-hidden': 'true', text: it.short })]);
+      b.addEventListener('click', function () { user(); goTo(it.i); });
+      b.addEventListener('mouseenter', function () { it.li.classList.add('hov'); });
+      b.addEventListener('mouseleave', function () { it.li.classList.remove('hov'); });
+      track.appendChild(b);
+      return b;
+    });
+    var scrub = h('input', { type: 'range', class: 'pf-range tl-scrub', min: '0', max: String(last), step: '0.01', value: '0', 'aria-label': 'Scrub through the timeline' });
+    var card = h('div', { class: 'tl-card' }, [h('time', { class: 'tl-card-t' }), h('div', { class: 'tl-card-b' })]);
+    var filter = chipBar('Highlight a project on the timeline', all.map(function (k) {
+      return { key: k, text: DISPLAY[k] || k, n: items.filter(function (it) { return it.names.indexOf(k) >= 0; }).length };
+    }), function (k) {
+      user();
+      items.forEach(function (it, i) {
+        var off = !!k && it.names.indexOf(k) < 0;
+        it.li.classList.toggle('dim', off); stops[i].classList.toggle('dim', off);
+      });
+      if (k) { var first = items.filter(function (it) { return it.names.indexOf(k) >= 0; })[0]; if (first) goTo(first.i); }
+    });
+    filter.classList.add('tl-filter');
+    var wrap = h('div', { class: 'tl' }, [h('div', { class: 'tl-bar' }, [play, now]), track, scrub, card, filter]);
+    ol.parentNode.insertBefore(wrap, ol);
+
+    var pos = -1, sel = -1, anim = 0, gen = 0;
+    function setPos(p) {
+      p = Math.max(0, Math.min(last, p));
+      var f = p / last * 100;
+      prog.style.width = f + '%'; probe.style.left = f + '%';
+      if (document.activeElement !== scrub) scrub.value = String(p);
+      items.forEach(function (it, i) {
+        var lit = i <= p + 0.02;
+        if (lit && !stops[i].classList.contains('lit') && !reduce) { stops[i].classList.remove('ping'); void stops[i].offsetWidth; stops[i].classList.add('ping'); }
+        stops[i].classList.toggle('lit', lit); it.li.classList.toggle('lit', lit);
+      });
+      var s = Math.round(p);
+      if (s !== sel) {
+        sel = s;
+        items.forEach(function (it, i) { stops[i].classList.toggle('sel', i === s); it.li.classList.toggle('sel', i === s); });
+        $('.tl-card-t', card).textContent = items[s].label;
+        $('.tl-card-b', card).innerHTML = items[s].html;
+        now.textContent = items[s].label;
+        if (!reduce) { card.classList.remove('swap'); void card.offsetWidth; card.classList.add('swap'); }
+      }
+      scrub.setAttribute('aria-valuetext', items[s].label + ': ' + items[s].text);
+      pos = p;
+    }
+    function stopAnim() { gen++; if (anim) cancelAnimationFrame(anim); anim = 0; play.setAttribute('aria-label', 'Play the timeline'); $('.tl-play-i', play).textContent = '▶'; $('.tl-play-t', play).textContent = 'play'; }
+    function user() { stopAnim(); }
+    function tween(from, to, dur, done) {
+      stopAnim();
+      if (reduce) { setPos(to); if (done) done(); return; }
+      var t0 = performance.now(), my = gen;
+      (function step(ms) {
+        if (my !== gen) return;
+        var u = Math.min(1, (ms - t0) / dur);
+        setPos(from + (to - from) * smooth(u));
+        if (u < 1) anim = requestAnimationFrame(step); else { anim = 0; if (done) done(); }
+      })(t0);
+    }
+    function goTo(i) { tween(pos < 0 ? 0 : pos, i, 220 + 160 * Math.abs(i - pos), null); }
+    function playAll() {
+      if (reduce) { setPos(last); return; }
+      stopAnim();
+      var k = pos >= last - 0.01 ? 0 : Math.floor(pos + 0.01), my = gen;
+      setPos(k);
+      play.setAttribute('aria-label', 'Pause the timeline'); $('.tl-play-i', play).textContent = '❚❚'; $('.tl-play-t', play).textContent = 'pause';
+      (function seg(k) {
+        if (my !== gen) return;
+        if (k >= last) { stopAnim(); return; }
+        var t0 = performance.now(), dur = 900, hold = 380;
+        anim = requestAnimationFrame(function step(ms) {
+          if (my !== gen) return;
+          var u = (ms - t0) / dur;
+          if (u < 1) { setPos(k + smooth(Math.max(0, u))); anim = requestAnimationFrame(step); }
+          else if (ms - t0 < dur + hold) { setPos(k + 1); anim = requestAnimationFrame(step); }
+          else seg(k + 1);
+        });
+      })(k);
+    }
+    play.addEventListener('click', function () { if (anim) stopAnim(); else playAll(); });
+    scrub.addEventListener('input', function () { stopAnim(); setPos(parseFloat(scrub.value)); });
+    scrub.addEventListener('change', function () { goTo(Math.round(parseFloat(scrub.value))); });
+    items.forEach(function (it) {
+      it.li.addEventListener('click', function () { user(); goTo(it.i); });
+      it.li.addEventListener('mouseenter', function () { stops[it.i].classList.add('hov'); });
+      it.li.addEventListener('mouseleave', function () { stops[it.i].classList.remove('hov'); });
+    });
+    setPos(reduce ? last : 0);
+    det.addEventListener('toggle', function () {
+      if (!det.open) { stopAnim(); return; }
+      if (reduce) return;
+      setPos(0); setTimeout(playAll, 250);                // replay from the start each time it opens
+    });
+    if (det.open && !reduce) setTimeout(playAll, 400);
+    det.__tl = { pos: function () { return pos; }, sel: function () { return sel; }, playing: function () { return !!anim; }, goTo: goTo, n: N };   // read by checks
+  })();
+
+  /* ---------- index: toolchain, highlighted by project (column) or tool (row) ---------- */
+  (function toolchain() {
+    var body = $('#toolchain > .acc-body'), table = body && $('table.matrix', body);
+    if (!table) return;
+    var heads = $$('thead th', table).slice(1);
+    var rows = $$('tbody tr', table).filter(function (tr) { return !tr.classList.contains('grp'); });
+    function has(tr, c) { var td = tr.children[c + 1]; return !!(td && $('.dot', td)); }
+    var summary = h('p', { class: 'ix-sum acc-intro', 'aria-live': 'polite' });
+    var bar = chipBar('Highlight one project in the toolchain', heads.map(function (th, c) {
+      return { key: String(c), text: th.textContent.toLowerCase(), n: rows.filter(function (tr) { return has(tr, c); }).length };
+    }), function (k) {
+      var c = k == null ? -1 : +k;
+      table.classList.toggle('ix-on', c >= 0);
+      heads.forEach(function (th, i) { th.classList.toggle('ix-col', i === c); });
+      rows.forEach(function (tr) {
+        var on = c >= 0 && has(tr, c);
+        tr.classList.toggle('ix-hit', on); tr.classList.toggle('ix-dim', c >= 0 && !on);
+        $$('td', tr).forEach(function (td, i) { td.classList.toggle('ix-col', i === c); });
+      });
+      summary.textContent = c >= 0 ? heads[c].textContent + ' uses ' + rows.filter(function (tr) { return has(tr, c); }).length + ' of these ' + rows.length + ' tools and skills.' : 'Pick a project, or point at a tool to see where it is used.';
+    });
+    summary.textContent = 'Pick a project, or point at a tool to see where it is used.';
+    var intro = $('.acc-intro', body);
+    body.insertBefore(bar, intro ? intro.nextSibling : body.firstChild);
+    body.insertBefore(summary, bar.nextSibling);
+    rows.forEach(function (tr) {
+      function on(v) { heads.forEach(function (th, c) { th.classList.toggle('ix-hd', v && has(tr, c)); }); tr.classList.toggle('ix-row', v); }
+      tr.addEventListener('mouseenter', function () { on(true); });
+      tr.addEventListener('mouseleave', function () { on(false); });
+      var th = $('th', tr);
+      th.setAttribute('tabindex', '0');
+      th.addEventListener('focus', function () { on(true); });
+      th.addEventListener('blur', function () { on(false); });
+    });
+  })();
+
+  /* ---------- index: about, a spotlight that walks through the facts ---------- */
+  (function about() {
+    var det = $('#about'), list = det && $('.facts', det);
+    if (!list) return;
+    var lis = $$(':scope > li', list), cur = -1, timer = 0, held = false;
+    function spot(i) {
+      cur = i;
+      list.classList.toggle('ix-spotting', i >= 0);
+      lis.forEach(function (li, k) { li.classList.toggle('ix-spot', k === i); });
+    }
+    function cycle() {
+      clearInterval(timer); timer = 0;
+      if (reduce || held || !det.open) return;
+      spot(0);
+      timer = setInterval(function () { spot((cur + 1) % lis.length); }, 3200);
+    }
+    lis.forEach(function (li, i) {
+      li.setAttribute('tabindex', '0');
+      function take() { held = true; clearInterval(timer); timer = 0; spot(i); }
+      li.addEventListener('mouseenter', take);
+      li.addEventListener('focus', take);
+      li.addEventListener('click', take);
+    });
+    list.addEventListener('mouseleave', function () { held = false; spot(-1); cycle(); });
+    det.addEventListener('toggle', function () { if (det.open) cycle(); else { clearInterval(timer); timer = 0; spot(-1); } });
+    $$('.spec > div', det).forEach(function (d) { d.classList.add('ix-row-hl'); });
+  })();
+
+  /* ---------- project views ---------- */
+  var revealIO = hasIO && !reduce ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('ix-in'); revealIO.unobserve(e.target); } });
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 }) : null;
+  function reveal(el) { if (!revealIO) return; el.classList.add('ix-rv'); revealIO.observe(el); }
+
+  var MONTHS = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i;
+  function countUp(dd) {
+    var text = dd.textContent;
+    if (dd.children.length || !/^\d/.test(text) || MONTHS.test(text)) return;
+    var nums = [], re = /\d[\d,]*(?:\.\d+)?/g, m;
+    while ((m = re.exec(text))) nums.push({ at: m.index, s: m[0], v: parseFloat(m[0].replace(/,/g, '')), dec: (m[0].split('.')[1] || '').length, comma: m[0].indexOf(',') >= 0 });
+    if (!nums.length) return;
+    var shown = null;
+    function fmt(n, x) { var s = x.toFixed(n.dec); if (n.comma) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ','); return s; }
+    function render(u) {
+      var out = '', k = 0;
+      nums.forEach(function (n) { out += text.slice(k, n.at) + fmt(n, n.v * u); k = n.at + n.s.length; });
+      shown.textContent = out + text.slice(k);
+    }
+    dd.__count = function () {
+      if (reduce) return;
+      dd.textContent = '';
+      shown = h('span', { 'aria-hidden': 'true' });
+      dd.appendChild(h('span', { class: 'visually-hidden', text: text })); dd.appendChild(shown);
+      var t0 = performance.now();
+      render(0);
+      (function step(ms) { var u = Math.min(1, (ms - t0) / 1100); render(1 - Math.pow(1 - u, 3)); if (u < 1) requestAnimationFrame(step); else dd.textContent = text; })(t0);
+    };
+  }
+  var countIO = hasIO && !reduce ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting && e.target.__count) { e.target.__count(); countIO.unobserve(e.target); } });
+  }, { threshold: 0.6 }) : null;
+
+  $$('article.proj').forEach(function (view) {
+    var wrap = $('.wrap', view), title = $('.proj-title', view);
+    if (!wrap || !title) return;
+    var targets = [];
+    // collapsible text blocks
+    $$('.proj-text > .blk', view).forEach(function (blk, i) {
+      var h2 = $('h2', blk);
+      if (!h2) return;
+      var label = h2.textContent.trim();
+      blk.id = blk.id || view.id + '-' + label.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      var bodyId = blk.id + '-body';
+      var inner = h('div', { class: 'ix-blk-body', id: bodyId });
+      while (h2.nextSibling) inner.appendChild(h2.nextSibling);
+      blk.appendChild(inner);
+      var tog = h('button', { type: 'button', class: 'ix-tog', 'aria-expanded': 'true', 'aria-controls': bodyId, text: label });
+      h2.textContent = ''; h2.appendChild(tog);
+      tog.addEventListener('click', function () {
+        var open = tog.getAttribute('aria-expanded') !== 'true';
+        tog.setAttribute('aria-expanded', String(open)); inner.hidden = !open;
+      });
+      targets.push({ el: blk, label: label.toLowerCase() });
+      reveal(blk);
+    });
+    var figs = $('.figs', view);
+    if (figs) { figs.id = figs.id || view.id + '-figures'; targets.push({ el: figs, label: 'figures' }); $$('.fig', figs).forEach(reveal); }
+    $$('.lab', view).forEach(function (lab) {
+      var t = ($('.lab-head h2', lab) || {}).textContent || 'lab';
+      targets.push({ el: lab, label: 'lab · ' + t.toLowerCase() });
+      reveal(lab);
+    });
+    $$('.spec > div', view).forEach(function (d) { d.classList.add('ix-row-hl'); var dd = $('dd', d); if (dd) { countUp(dd); if (dd.__count && countIO) countIO.observe(dd); } });
+    if (targets.length < 2) return;
+    // section rail
+    var rail = h('nav', { class: 'ix-rail', 'aria-label': 'Sections on this page' });
+    var links = targets.map(function (t) {
+      var a = h('a', { href: '#' + t.el.id, text: t.label });
+      rail.appendChild(a);
+      return a;
+    });
+    title.parentNode.insertBefore(rail, title.nextSibling);
+    if (!hasIO) return;
+    var vis = targets.map(function () { return false; });
+    var spy = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { var i = targets.findIndex(function (t) { return t.el === e.target; }); if (i >= 0) vis[i] = e.isIntersecting; });
+      var cur = vis.indexOf(true);
+      links.forEach(function (a, i) {
+        if (i === cur) {
+          a.setAttribute('aria-current', 'true');
+          var l = a.offsetLeft, r = l + a.offsetWidth;
+          if (l < rail.scrollLeft || r > rail.scrollLeft + rail.clientWidth) rail.scrollTo({ left: Math.max(0, l - 24), behavior: reduce ? 'auto' : 'smooth' });
+        } else a.removeAttribute('aria-current');
+      });
+    }, { rootMargin: '-110px 0px -55% 0px' });
+    targets.forEach(function (t) { spy.observe(t.el); });
+  });
+})();
+
+</script>
+<script>
 /* js/shell.js */
 /* Page behaviors: tab routing between the index and the project views, index accordions, figure lightbox.
    Routing uses the URL hash, so tabs, links on the index, the back button and shared links all work.
@@ -9104,6 +9755,7 @@ PF.register('spikepro-evolution', function mount(root) {
       var b = group[idx];
       img.src = b.getAttribute('data-full') || ($('img', b) || {}).src || '';
       img.alt = ($('img', b) || {}).alt || '';
+      img.classList.toggle('inv', !!$('img.inv', b));   // drawings on white are shown inverted, like on the page
       cap.textContent = b.getAttribute('data-cap') || '';
       count.textContent = (idx + 1) + ' / ' + group.length;
     }
