@@ -152,6 +152,7 @@ main:focus { outline: none; }
 @media (max-width: 899px) {
   .home-field { position: absolute; top: 0; bottom: auto; height: calc(100svh - var(--bar-h)); opacity: 0.75; }
   .home-col { max-width: none; padding-top: 32px; padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
+  .home .acc { margin-top: clamp(120px, 20vw, 170px); }   /* room for the engine figure between the intro and the list */
 }
 .home h1 { font-size: var(--step-4); font-weight: 400; letter-spacing: 0.03em; line-height: 1.2; }
 .home-role { margin-top: 10px; font-size: var(--step--1); letter-spacing: 0.14em; color: var(--muted); }
@@ -441,7 +442,7 @@ main:focus { outline: none; }
   <div class="home-col">
     <h1 id="home-title" tabindex="-1">anshul panchal</h1>
     <p class="home-role">aerospace engineering (honors) <span class="nw">@ embry-riddle</span></p>
-    <p class="home-tag">i design engineering software<br>and build the hardware that tests it.</p>
+    <p class="home-tag">“the most unorthodox approaches<br>lead to extraordinary experiences.”</p>
     <p class="home-label"><span aria-hidden="true">// </span>now</p>
     <p><a class="home-now" href="#cypher-os">cypher os <span aria-hidden="true">→</span></a></p>
     <div class="acc">
@@ -1692,11 +1693,11 @@ main:focus { outline: none; }
       ];
     }
     function placeNarrow(obs) {
-      var s0 = PF.clamp(0.0105 * W, 3.6, 7), scales = [1, 0.86, 0.74];
+      var s0 = PF.clamp(0.0155 * W, 4.5, 9), scales = [1, 0.88, 0.76, 0.64, 0.54];
       var best = null, bestA = Infinity;
       for (var k = 0; k < scales.length; k++) {
         var s = s0 * scales[k], aeMax = (DMAX.xe - X_HEAD) * s, pmin = Math.max(64, 14 * s);
-        var left = 2.6 * s + 4 + 3 * 4.2 * s + 10, pick = null, pickScore = -Infinity;
+        var left = 2.6 * s + 4 + 3 * 4.2 * s + 22, pick = null, pickScore = -Infinity;
         for (var hx = W - pmin - aeMax; hx >= left; hx -= 6) {
           for (var hy = 0.08 * H; hy <= 0.9 * H; hy += 4) {
             var boxes = narrowBoxes(s, hx, hy);
@@ -1720,8 +1721,8 @@ main:focus { outline: none; }
         xFree = 0;
         for (var i = 0; i < obs.length; i++) if (obs[i][2] < 0.8 * W && obs[i][2] > xFree) xFree = obs[i][2];
         xFree = Math.max(xFree + 24, 0.4 * W);
-        S = PF.clamp(0.0125 * H, 6.5, 12);
-        LG = PF.clamp(0.045 * H, 26, 42); SP = PF.clamp(0.034 * H, 20, 30); RN = 3.6;
+        S = PF.clamp(0.0185 * H, 8, 18);                 // engine scale (px per throat radius)
+        LG = PF.clamp(0.068 * H, 34, 62); SP = PF.clamp(0.052 * H, 26, 46); RN = PF.clamp(0.0068 * H, 4, 6.5);
         GAPNE = 2.1 * S + 2.2 * FS + 12;
         READW = 31 * FS * 0.62;
         var halfE = (DMAX.re + 0.45) * S;
@@ -1735,7 +1736,7 @@ main:focus { outline: none; }
         READW = 28 * FS * 0.62;
         var pl = placeNarrow(obs);
         S = pl.s; HX = pl.hx; HY = pl.hy;
-        LG = 4.2 * S; SP = 3.1 * S; RN = 2.4; GAPNE = 2.6 * S + 4;
+        LG = 4.2 * S; SP = 3.1 * S; RN = PF.clamp(0.55 * S, 2.4, 4.5); GAPNE = 2.6 * S + 4;
         PHI0 = 0; GS = 1;
         UJ = PF.clamp(0.45 * W, 120, 260); VIN = PF.clamp(0.03 * W, 10, 24); MAXLEN = 30;
         RAMB = PF.clamp(0.2 * H, 90, 170);
@@ -1974,7 +1975,7 @@ main:focus { outline: none; }
     function drawNetwork() {
       var om = (!reduced && OPT.hold < 0 && OPT.t >= 0) ? OPT.t / T_LAYER : -1;
       ctx.save();
-      ctx.lineWidth = 1;
+      ctx.lineWidth = RN > 4.5 ? 1.25 : 1;
       ctx.strokeStyle = col.lineStrong;
       for (var e = 0; e < EDGES.length; e++) {
         var E = EDGES[e], a = nodes[E.l][E.i], b = nodes[E.l + 1][E.j];
@@ -1988,7 +1989,7 @@ main:focus { outline: none; }
           if (u < 0 || u > 1) continue;
           var p = nodes[Q.l][Q.i], q = nodes[Q.l + 1][Q.j];
           ctx.globalAlpha = 0.2 + 0.6 * Math.abs(Q.w);
-          ctx.beginPath(); ctx.arc(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, vert ? 1.6 : 1.2, 0, TWO_PI); ctx.fill();
+          ctx.beginPath(); ctx.arc(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, Math.max(1.2, 0.42 * RN), 0, TWO_PI); ctx.fill();
         }
       }
       for (var l = 0; l < nodes.length; l++) {
