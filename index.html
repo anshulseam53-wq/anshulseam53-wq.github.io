@@ -12,7 +12,7 @@
 <script>document.documentElement.setAttribute('data-theme', 'light');</script>
 <style>
 /* Layout: a plain monospace page. White background, black text, grey for secondary text and rules.
-   A tab bar switches between the index (name, "// now", accordions over the CFD flow field) and one
+   A tab bar switches between the index (name, "// now", accordions over the rocket-engine field) and one
    view per project. Every color is a token; the page is light only by the owner's request. */
 :root {
   --bg: #ffffff;
@@ -1333,43 +1333,106 @@ main:focus { outline: none; }
 </script>
 <script>
 /* js/mod-hero-field.js */
-/* hero-field: steady 2D potential flow past a cambered Joukowski airfoil, drawn as thin fading
-   particle streaks behind the hero text. Freestream left to right, alpha = 6 deg, Kutta circulation.
-   A weak, decaying point vortex follows the pointer (with its image in the circle plane and the
-   Kutta condition re-imposed, so the airfoil stays a streamline). Reduced motion: 36 static streamlines. */
+/* hero-field: the index's background figure, rocket propulsion and AI. A small network proposes a bell
+   nozzle (expansion ratio eps and Rao's wall angles theta_n, theta_e) for a 7 MPa chamber at sea level; each
+   pass moves eps toward optimum expansion (p_e = p_a, where the ideal thrust coefficient C_F peaks), then the
+   search restarts from an under- or an over-expanded design. The engine is drawn from the current design:
+   quasi-1D isentropic flow through the nozzle (gamma = 1.2), a plume whose boundary oscillates about the fully
+   expanded radius with the shock-cell length 1.306 sqrt(M_j^2 - 1) D_j (Prandtl-Pack vortex-sheet model),
+   shock diamonds whose strength follows the pressure mismatch, and ambient air entrained toward the jet
+   (a 2D line sink along the plume). The pointer gimbals the engine a few degrees. The network is a drawing
+   of the idea, not a trained model; the numbers on screen are computed. Reduced motion: one still frame of
+   the converged design. */
 (function () {
   'use strict';
   var PF = window.PF;
   PF.injectStyle('style-hero-field',
     '.hf-canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none}');
 
-  /* ---- Joukowski geometry (circle plane zeta, airfoil plane z = zeta + 1/zeta) ---- */
-  var MUX = -0.08, MUY = 0.08;                 // circle centre
-  var R = Math.hypot(1 - MUX, MUY);            // radius through zeta = 1 -> 1.082959
-  var R2 = R * R;
-  var BETA = Math.atan2(MUY, 1 - MUX);         // camber angle -> 4.2364 deg
-  var ALPHA_DEG = 6;
-  var ALPHA = ALPHA_DEG * Math.PI / 180;
-  var CA = Math.cos(ALPHA), SA = Math.sin(ALPHA);
-  var GAMMA0 = 4 * Math.PI * R * Math.sin(ALPHA + BETA); // Kutta circulation for U = 1
-  var CL;                                                  // ideal lift coefficient, set once the chord is known
-  var STE = Math.sin(-BETA), CTE = Math.cos(-BETA);       // trailing-edge angle on the circle
-  var TWO_PI = 2 * Math.PI;
-
-  // Airfoil outline in z (closed), chord and mid-chord.
-  var NOUT = 200, OUTX = new Float64Array(NOUT), OUTY = new Float64Array(NOUT), XMIN = 1e9;
-  (function () {
-    for (var k = 0; k < NOUT; k++) {
-      var th = TWO_PI * k / NOUT;
-      var a = MUX + R * Math.cos(th), b = MUY + R * Math.sin(th);
-      var m = a * a + b * b;
-      OUTX[k] = a + a / m; OUTY[k] = b - b / m;
-      if (OUTX[k] < XMIN) XMIN = OUTX[k];
+  /* ---- gas, operating point and ideal nozzle relations ---- */
+  var G = 1.2, PC = 7.0e6, PA = 101325;                 // gamma, chamber pressure (Pa), sea-level ambient (Pa)
+  var GK = (G - 1) / 2, GEX = (G + 1) / (2 * (G - 1)), GP = (G - 1) / G;
+  var D2R = Math.PI / 180, TWO_PI = 2 * Math.PI;
+  function areaRatio(M) { return Math.pow((2 / (G + 1)) * (1 + GK * M * M), GEX) / M; }
+  function machFromArea(A, sup) {                        // bisection on the area-Mach relation
+    if (A <= 1) return 1;
+    var lo = sup ? 1 : 1e-6, hi = sup ? 30 : 1;
+    for (var i = 0; i < 44; i++) {
+      var m = 0.5 * (lo + hi), f = areaRatio(m) - A;
+      if (sup ? f > 0 : f < 0) hi = m; else lo = m;
     }
+    return 0.5 * (lo + hi);
+  }
+  function pRatio(M) { return Math.pow(1 + GK * M * M, -G / (G - 1)); }     // p / p_c
+  function uRatio(M) { return M / Math.sqrt(1 + GK * M * M); }              // u / a_c
+  var CF_MOM = 2 * G * G / (G - 1) * Math.pow(2 / (G + 1), (G + 1) / (G - 1));
+  function thrustCoef(eps, pe) {                         // ideal C_F; pe = p_e / p_c
+    return Math.sqrt(CF_MOM * (1 - Math.pow(pe, GP))) + (pe - PA / PC) * eps;
+  }
+  var MJ = Math.sqrt((Math.pow(PC / PA, GP) - 1) / GK);  // fully expanded Mach number: 3.20
+  var EPS_OPT = areaRatio(MJ);                           // 8.97: p_e = p_a, C_F = 1.599
+  var UJ_A = uRatio(MJ);                                 // jet speed / a_c
+  var CELL = Math.PI / 2.405 * Math.sqrt(MJ * MJ - 1);   // shock-cell length / D_j (first zero of J0)
+  var EPS_LO = 4, EPS_HI = 16;                           // the two starting designs (under- and over-expanded)
+  function thetaN(eps) { return 17.5 + 3.7 * Math.log(eps); }   // approximate fit to Rao's 80 % bell charts (deg)
+  function thetaE(eps) { return 14.5 - 1.9 * Math.log(eps); }
+
+  /* ---- contour (throat radius = 1, x = 0 at the throat): chamber, 30 deg cone, throat arcs, Rao bell ---- */
+  var RC = 2;                                            // chamber radius: contraction ratio 4
+  var X_ARC = -1.5 * Math.sin(30 * D2R);                 // start of the upstream throat arc (radius 1.5)
+  var R_ARC = 2.5 - 1.5 * Math.cos(30 * D2R);
+  var X_CONE = X_ARC - (RC - R_ARC) / Math.tan(30 * D2R);
+  var X_HEAD = X_CONE - 2.6;                             // injector face
+  var NX = 96;
+  function design(eps) {
+    var tn = thetaN(eps) * D2R, te = thetaE(eps) * D2R, re = Math.sqrt(eps);
+    var xn = 0.382 * Math.sin(tn), rn = 1 + 0.382 * (1 - Math.cos(tn));
+    var xe = 0.8 * ((re - 1) + 0.382 * (1 / Math.cos(15 * D2R) - 1)) / Math.tan(15 * D2R);   // 80 % bell length
+    var m1 = Math.tan(tn), m2 = Math.tan(te), c1 = rn - m1 * xn, c2 = re - m2 * xe;
+    var xq = (c2 - c1) / (m1 - m2), rq = (m1 * c2 - m2 * c1) / (m1 - m2);
+    var px = [], pr = [], k;
+    function add(x, r) { px.push(x); pr.push(r); }
+    add(X_HEAD, RC); add(X_CONE, RC);
+    for (k = 0; k <= 10; k++) { var ph = (-120 + 3 * k) * D2R; add(1.5 * Math.cos(ph), 2.5 + 1.5 * Math.sin(ph)); }
+    for (k = 1; k <= 8; k++) { var t = tn * k / 8; add(0.382 * Math.sin(t), 1.382 - 0.382 * Math.cos(t)); }
+    for (k = 1; k <= 24; k++) {
+      var u = k / 24, v = 1 - u;
+      add(v * v * xn + 2 * v * u * xq + u * u * xe, v * v * rn + 2 * v * u * rq + u * u * re);
+    }
+    // wall radius and gas speed (/ jet speed) on NX stations from the injector face to the exit
+    var R = new Float32Array(NX), U = new Float32Array(NX), j = 0;
+    for (var i = 0; i < NX; i++) {
+      var x = X_HEAD + (xe - X_HEAD) * i / (NX - 1);
+      while (j < px.length - 2 && px[j + 1] < x) j++;
+      var f = px[j + 1] > px[j] ? (x - px[j]) / (px[j + 1] - px[j]) : 0;
+      f = Math.max(0, Math.min(1, f));
+      var r = pr[j] + (pr[j + 1] - pr[j]) * f;
+      R[i] = r;
+      U[i] = uRatio(machFromArea(r * r, x > 0)) / UJ_A;
+    }
+    var Me = machFromArea(eps, true), pe = pRatio(Me);
+    return { eps: eps, tn: tn / D2R, te: te / D2R, re: re, xe: xe, px: px, pr: pr, R: R, U: U,
+      pepa: pe * PC / PA, cf: thrustCoef(eps, pe) };
+  }
+  var DMAX = design(EPS_HI);
+
+  /* ---- the design search: each pass of the network moves eps part of the way to the optimum ---- */
+  var oseed = 20261128;
+  function orng() { oseed = (oseed * 1664525 + 1013904223) >>> 0; return oseed / 4294967296; }
+  function nextEps(e) {
+    var gap = Math.abs(Math.log(e / EPS_OPT));
+    return EPS_OPT * Math.pow(e / EPS_OPT, 0.45) * Math.exp((orng() * 2 - 1) * 0.06 * Math.min(1, gap * 4));
+  }
+  var LAYERS = [3, 5, 5, 3];
+  var EDGES = (function () {
+    var out = [], s = 7;
+    function r() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
+    for (var l = 0; l < LAYERS.length - 1; l++)
+      for (var i = 0; i < LAYERS[l]; i++)
+        for (var j = 0; j < LAYERS[l + 1]; j++) out.push({ l: l, i: i, j: j, w: r() * 2 - 1 });
+    return out;
   })();
-  var CHORD_U = 2 - XMIN;            // ~4.022 airfoil units
-  CL = 8 * Math.PI * R * Math.sin(ALPHA + BETA) / CHORD_U;   // ideal C_L = 2*Gamma/(U c) -> 1.20
-  var ZMX = (XMIN + 2) / 2;          // mid-chord (z-plane)
+  var T_LAYER = 0.26, T_IT = 1.55, T_TW = 0.5, HOLD = 4.5;
 
   function parseRGB(s) {
     s = (s || '').trim();
@@ -1384,133 +1447,111 @@ main:focus { outline: none; }
     return m && m.length >= 3 ? [+m[0], +m[1], +m[2]] : null;
   }
   function rgba(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a.toFixed(3) + ')'; }
+  function smooth(t) { return t * t * (3 - 2 * t); }
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
   PF.register('hero-field', function mount(root) {
     var cv = PF.h('canvas', { class: 'hf-canvas', 'aria-hidden': 'true' });
     root.appendChild(cv);
     var ctx = null;
-    var W = 0, H = 0, S = 1, CX = 0, CY = 0, UPX = 60, chordPx = 240, narrow = false;
-    var col = PF.colors(), dark = PF.isDark(), strokeFill = null;
+    var W = 0, H = 0, vert = true, FS = 10.5, xFree = 0;
+    var col = PF.colors(), dark = PF.isDark();
     var reduced = PF.reducedMotion();
-    var airPath = null, refPath = null, staticPath = null;
+    var S = 8, HX = 0, HY = 0, UJ = 200, VIN = 24, MAXLEN = 46, WALL = 3;
+    var LG = 30, SP = 22, RN = 3.4, GAPNE = 34, READW = 0, RAMB = 200;
+    var PHI0 = Math.PI / 2, GS = -1, gim = 0, gimT = 0, GMAX = 5 * D2R, phi = PHI0;
+    var ux = 0, uy = 1, vx = -1, vy = 0;
+    var D = null, AE = 0, RE = 0, RJ = 0, LC = 100, PL = 100;
+    var eng = null, ghostCache = {}, nodes = [];
+    var ambFill = null, jetFill = null;
+    var OPT = { k: 0, eps: EPS_HI, from: EPS_HI, to: EPS_HI, tw: 1, twDur: T_TW, t: -0.6, hold: -1, high: true, ghosts: [] };
 
-    /* ---- coordinate maps: screen px <-> z (airfoil plane) ---- */
-    // flow frame: x right, y up, origin at mid-chord, freestream +x; z = zmid + e^{i alpha} * flow
-    function zToScreenX(zx, zy) { var dx = zx - ZMX, dy = zy; return CX + S * (CA * dx + SA * dy); }
-    function zToScreenY(zx, zy) { var dx = zx - ZMX, dy = zy; return CY - S * (CA * dy - SA * dx); }
-
-    // Exterior root of zeta + 1/zeta = z, written to Z.r/Z.i; Z.d2 = |zeta - mu|^2.
-    var Z = { r: 0, i: 0, d2: 0 };
-    function invert(zx, zy) {
-      var a = zx * zx - zy * zy - 4, b = 2 * zx * zy;
-      var r = Math.hypot(a, b);
-      var sr = Math.sqrt(Math.max(0, (r + a) * 0.5)), si = Math.sqrt(Math.max(0, (r - a) * 0.5));
-      if (b < 0) si = -si;
-      var r1 = (zx + sr) * 0.5, i1 = (zy + si) * 0.5, r2 = (zx - sr) * 0.5, i2 = (zy - si) * 0.5;
-      var d1 = (r1 - MUX) * (r1 - MUX) + (i1 - MUY) * (i1 - MUY);
-      var d2 = (r2 - MUX) * (r2 - MUX) + (i2 - MUY) * (i2 - MUY);
-      if (d1 >= d2) { Z.r = r1; Z.i = i1; Z.d2 = d1; } else { Z.r = r2; Z.i = i2; Z.d2 = d2; }
+    /* ---- frame: local axial a (px from the injector face) and radial r (px) -> screen ---- */
+    function setFrame() {
+      phi = PHI0 + GS * gim;
+      ux = Math.cos(phi); uy = Math.sin(phi); vx = -Math.sin(phi); vy = Math.cos(phi);
+      PL = Math.max(40, (vert ? H + 30 - HY : W + 30 - HX) - AE);
+    }
+    var P = { x: 0, y: 0 };
+    function toScreen(a, r) { P.x = HX + a * ux + r * vx; P.y = HY + a * uy + r * vy; return P; }
+    function look(arr, a) {
+      var fi = PF.clamp(a / AE, 0, 1) * (NX - 1), i = Math.min(NX - 2, Math.floor(fi)), f = fi - i;
+      return arr[i] + (arr[i + 1] - arr[i]) * f;
+    }
+    function plumeR(s) {                                  // jet boundary radius (px) at s px past the exit
+      return Math.max(0.3 * RJ, RJ + (RE - RJ) * Math.cos(TWO_PI * s / LC) * Math.exp(-s / (2.2 * LC)) + 0.05 * s);
     }
 
-    /* ---- pointer vortex (circle plane), decaying ---- */
-    var PV = { s: 0, vr: 0, vi: 0, ir: 0, ii: 0, rc2: 0, gp: 0, dG: 0, ok: false, lastX: 0, lastY: 0, has: false };
-    var GP_MAX = 0;   // set in layout (z units)
-    var RC_PX = 16;
-
-    // Lamb-Oseen core: 1/conj(d) * (1 - exp(-|d|^2/rc^2)), written as conj(d) * f; exact 1/conj(d) far from the core
-    function coreFactor(m2) { return m2 > 1e-14 ? (1 - Math.exp(-m2 / PV.rc2)) / m2 : 1 / PV.rc2; }
-    function updateKutta() {
-      // circulation correction that keeps zero tangential velocity at the trailing edge (zeta = 1)
-      PV.gp = -PV.s * GP_MAX; // clockwise
-      if (!PV.ok || PV.s < 0.004) { PV.gp = 0; PV.dG = 0; return; }
-      var dr = 1 - PV.vr, di = -PV.vi, cf = coreFactor(dr * dr + di * di);
-      var fr = dr * cf, fi = -di * cf;
-      var er = 1 - PV.ir, ei = -PV.ii, ee = er * er + ei * ei;
-      var gr = fr - er / ee, gi = fi + ei / ee;
-      var k = PV.gp / TWO_PI;           // w_p = -i k g = k*(gi - i gr)
-      var wr = k * gi, wi = -k * gr;
-      var vt = -wr * STE - wi * CTE;    // tangential (CCW) velocity of the pointer system at the TE
-      PV.dG = TWO_PI * R * vt;
+    function setEps(e) {
+      OPT.eps = e;
+      D = design(e);
+      AE = (D.xe - X_HEAD) * S; RE = D.re * S;
+      PL = Math.max(40, (vert ? H + 30 - HY : W + 30 - HX) - AE);
+      eng = buildEngine(D);
     }
 
-    // Screen velocity (px/s) at screen point (px, py) -> V.x, V.y; V.inside if within the airfoil.
-    var V = { x: 0, y: 0, inside: false };
-    function vel(px, py) {
-      var fx = (px - CX) / S, fy = (CY - py) / S;
-      var zx = ZMX + CA * fx - SA * fy, zy = SA * fx + CA * fy;
-      invert(zx, zy);
-      var ar = Z.r, ai = Z.i;
-      V.inside = Z.d2 < R2;
-      var dx = ar - MUX, dy = ai - MUY, D = Z.d2;
-      var ix = dx / D, iy = -dy / D;                 // 1/(zeta - mu)
-      var px2 = ix * ix - iy * iy, qy2 = 2 * ix * iy; // 1/(zeta - mu)^2
-      var k = (GAMMA0 + PV.dG) / TWO_PI;
-      // w = e^{-i a} - R^2 e^{i a}/(zeta-mu)^2 + i k/(zeta-mu)
-      var wr = CA - R2 * (CA * px2 - SA * qy2) - k * iy;
-      var wi = -SA - R2 * (CA * qy2 + SA * px2) + k * ix;
-      if (PV.gp !== 0) {
-        var vr = ar - PV.vr, vi = ai - PV.vi, vf = coreFactor(vr * vr + vi * vi);
-        var ur = ar - PV.ir, ui = ai - PV.ii, ud = ur * ur + ui * ui;
-        var gr = vr * vf - ur / ud, gi = -vi * vf + ui / ud;
-        var kp = PV.gp / TWO_PI;
-        wr += kp * gi; wi -= kp * gr;
-      }
-      // dz/dzeta = 1 - 1/zeta^2
-      var m = ar * ar + ai * ai, ur2 = ar / m, ui2 = -ai / m;
-      var jr = 1 - (ur2 * ur2 - ui2 * ui2), ji = -2 * ur2 * ui2;
-      var jj = jr * jr + ji * ji;
-      if (jj < 1e-10) jj = 1e-10;
-      // dW/dz = w / z' ; velocity = conj(dW/dz)
-      var qr = (wr * jr + wi * ji) / jj, qi = (wi * jr - wr * ji) / jj;
-      var ux = qr, uy = -qi;
-      // rotate to flow frame (e^{-i a}) and scale to px/s (screen y down)
-      V.x = UPX * (CA * ux + SA * uy);
-      V.y = -UPX * (CA * uy - SA * ux);
+    /* ---- entrained air: 2D line sink on the plume axis (inflow VIN far from it) plus a slight co-flow ---- */
+    var V = { x: 0, y: 0 };
+    function ambVel(x, y) {
+      var dx = x - HX, dy = y - HY;
+      var a = dx * ux + dy * uy, r = dx * vx + dy * vy;
+      var rr = Math.abs(r) < 2 ? (r < 0 ? -2 : 2) : r;
+      var s0 = AE, s1 = AE + 1.6 * PL, d0 = a - s0, d1 = a - s1;
+      var k = -VIN / Math.PI;
+      var va = k * 0.5 * Math.log((d0 * d0 + rr * rr) / (d1 * d1 + rr * rr)) + 0.1 * VIN;
+      var vr = k * (Math.atan(d0 / rr) - Math.atan(d1 / rr));
+      V.x = va * ux + vr * vx; V.y = va * uy + vr * vy;
       return V;
     }
-
-    // Push a point that ended inside the airfoil back onto its surface (radially in the circle plane).
-    var P = { x: 0, y: 0, moved: false };
-    function fixInside(px, py) {
-      P.x = px; P.y = py; P.moved = false;
-      var fx = (px - CX) / S, fy = (CY - py) / S;
-      if (Math.abs(fx) > CHORD_U * 0.6 || Math.abs(fy) > CHORD_U * 0.25) return P;
-      var zx = ZMX + CA * fx - SA * fy, zy = SA * fx + CA * fy;
-      invert(zx, zy);
-      if (Z.d2 >= R2) return P;
-      var d = Math.sqrt(Z.d2) || 1e-9, f = R * 1.003 / d;
-      var ar = MUX + (Z.r - MUX) * f, ai = MUY + (Z.i - MUY) * f, m = ar * ar + ai * ai;
-      var nzx = ar + ar / m, nzy = ai - ai / m;
-      P.x = zToScreenX(nzx, nzy); P.y = zToScreenY(nzx, nzy); P.moved = true;
-      return P;
+    function offBand(x, y) { return Math.abs((x - HX) * vx + (y - HY) * vy) > 1.04 * RAMB; }
+    function blocked(x, y, pad) {
+      var dx = x - HX, dy = y - HY;
+      var a = dx * ux + dy * uy, r = Math.abs(dx * vx + dy * vy);
+      if (a > AE) return r < plumeR(a - AE) + pad;
+      if (a > -2.2 * S - pad) return r < (a > 0 ? look(D.R, a) * S : RC * S) + WALL + pad;
+      return false;
     }
 
-    /* ---- particles with ring-buffer trails ---- */
+    /* ---- particles: 0 entrained air (screen coords), 1 gas inside the engine, 2 plume ---- */
     var L = 28, NB = 4, SDT = 1 / 30;
-    var N = 0, X, Y, TX, TY, TC, TH, DY, AGE, LIFE, sampT = 0;
-    function alloc(n) {
-      N = n;
-      X = new Float32Array(n); Y = new Float32Array(n);
-      TX = new Float32Array(n * L); TY = new Float32Array(n * L);
-      TC = new Uint8Array(n); TH = new Uint8Array(n); DY = new Uint8Array(n);
-      AGE = new Float32Array(n); LIFE = new Float32Array(n);
+    var N = 0, TP, X, Y, A, F, SPD, TX, TY, TC, TH, DY, AGE, LIFE, sampT = 0;
+    function alloc(na, ni, np) {
+      N = na + ni + np;
+      TP = new Uint8Array(N); X = new Float32Array(N); Y = new Float32Array(N); A = new Float32Array(N);
+      F = new Float32Array(N); SPD = new Float32Array(N);
+      TX = new Float32Array(N * L); TY = new Float32Array(N * L);
+      TC = new Uint8Array(N); TH = new Uint8Array(N); DY = new Uint8Array(N);
+      AGE = new Float32Array(N); LIFE = new Float32Array(N);
+      for (var i = 0; i < N; i++) TP[i] = i < na ? 0 : i < na + ni ? 1 : 2;
     }
-    function spawn(i, edge) {
-      var x = 0, y = 0;
-      for (var t = 0; t < 8; t++) {
-        if (edge) { x = -Math.random() * 14; y = Math.random() * H; }
-        else { x = Math.random() * W; y = Math.random() * H; }
-        fixInside(x, y);
-        if (!P.moved) break;
+    function placeJet(i) {
+      var a = A[i], r = TP[i] === 1 ? F[i] * look(D.R, a) * S : F[i] * plumeR(a - AE);
+      toScreen(a, r); X[i] = P.x; Y[i] = P.y;
+    }
+    function spawn(i, init) {
+      var t = TP[i];
+      if (t === 0) {
+        var x = 0, y = 0;
+        for (var k = 0; k < 12; k++) {                    // a band around the jet axis
+          var aa = vert ? Math.random() * (H + 40) - HY - 20 : Math.random() * (W + 40) - HX - 20;
+          toScreen(aa, (Math.random() * 2 - 1) * RAMB); x = P.x; y = P.y;
+          if (x > -4 && x < W + 4 && y > -4 && y < H + 4 && !blocked(x, y, 4)) break;
+        }
+        X[i] = x; Y[i] = y; LIFE[i] = 5 + Math.random() * 9;
+      } else if (t === 1) {
+        A[i] = init ? Math.random() * AE : Math.random() * 2; F[i] = (Math.random() * 2 - 1) * 0.9;
+        LIFE[i] = 1e9; placeJet(i);
+      } else {
+        A[i] = AE + (init ? Math.random() * PL : Math.random() * 3); F[i] = Math.random() * 2 - 1;
+        LIFE[i] = 1e9; placeJet(i);
       }
-      X[i] = x; Y[i] = y; TC[i] = 0; TH[i] = 0; DY[i] = 0; AGE[i] = 0;
-      LIFE[i] = 6 + Math.random() * 10;
+      TC[i] = 0; TH[i] = 0; DY[i] = 0; AGE[i] = 0; SPD[i] = 0;
     }
     function sampleAll() {
       for (var i = 0; i < N; i++) {
         if (DY[i]) {
           if (TC[i] > 0) TC[i] -= 1;
-          if (TC[i] === 0) spawn(i, DY[i] === 1);
+          if (TC[i] === 0) spawn(i, false);
         } else {
           var h = (TH[i] + 1) % L; TH[i] = h;
           TX[i * L + h] = X[i]; TY[i * L + h] = Y[i];
@@ -1518,33 +1559,76 @@ main:focus { outline: none; }
         }
       }
     }
-    function advance(dt) {
-      if (PV.s > 0) { PV.s *= Math.exp(-dt / 0.9); if (PV.s < 0.004) PV.s = 0; }
-      updateKutta();
-      var xr = W + 16, yl = -40, yh = H + 40;
+
+    function stepOpt(dt) {
+      if (OPT.tw < 1) {
+        OPT.tw = Math.min(1, OPT.tw + dt / OPT.twDur);
+        setEps(OPT.from * Math.pow(OPT.to / OPT.from, smooth(OPT.tw)));
+      }
+      if (OPT.hold >= 0) {
+        OPT.hold += dt;
+        if (OPT.hold > HOLD) {                            // start a new search from the other side
+          OPT.high = !OPT.high; OPT.k = 0; OPT.hold = -1; OPT.t = -0.9; OPT.ghosts = [];
+          OPT.from = OPT.eps; OPT.to = OPT.high ? EPS_HI : EPS_LO; OPT.tw = 0; OPT.twDur = 0.9;
+        }
+        return;
+      }
+      var t0 = OPT.t, fire = 3 * T_LAYER;
+      OPT.t += dt;
+      if (t0 < fire && OPT.t >= fire) {                   // the wave reached the outputs: new design
+        OPT.ghosts.unshift(OPT.to); if (OPT.ghosts.length > 5) OPT.ghosts.pop();
+        OPT.from = OPT.eps; OPT.to = nextEps(OPT.to); OPT.tw = 0; OPT.twDur = T_TW; OPT.k += 1;
+        if (Math.abs(Math.log(OPT.to / EPS_OPT)) < 0.004) OPT.hold = 0;
+      }
+      if (OPT.t >= T_IT) OPT.t -= T_IT;
+    }
+    function stepGimbal(dt) {
+      var g0 = gim;
+      gim += (gimT - gim) * (1 - Math.exp(-dt / 0.45));
+      if (Math.abs(gim - g0) > 1e-6) setFrame();
+    }
+
+    function advance(dt, opt) {
+      if (opt) stepOpt(dt);
+      stepGimbal(dt);
+      var xr = W + 24, yl = -40, yh = H + 40;
       for (var i = 0; i < N; i++) {
         if (DY[i]) continue;
-        var x = X[i], y = Y[i];
-        vel(x, y);
-        var mx = x + 0.5 * dt * V.x, my = y + 0.5 * dt * V.y;
-        vel(mx, my);
-        x += dt * V.x; y += dt * V.y;
-        fixInside(x, y); x = P.x; y = P.y;
-        X[i] = x; Y[i] = y;
-        AGE[i] += dt;
-        if (x > xr || y < yl || y > yh || x < -60) DY[i] = 1;
-        else if (AGE[i] > LIFE[i]) DY[i] = 2;
+        var t = TP[i];
+        if (t === 0) {
+          var x = X[i], y = Y[i];
+          ambVel(x, y);
+          var mx = x + 0.5 * dt * V.x, my = y + 0.5 * dt * V.y;
+          ambVel(mx, my);
+          x += dt * V.x; y += dt * V.y;
+          X[i] = x; Y[i] = y; SPD[i] = Math.hypot(V.x, V.y);
+          AGE[i] += dt;
+          if (x > xr || x < -40 || y < yl || y > yh || AGE[i] > LIFE[i] || blocked(x, y, 0) || offBand(x, y)) DY[i] = 1;
+        } else if (t === 1) {
+          var u = look(D.U, A[i]) * UJ;
+          A[i] += u * dt; SPD[i] = u;
+          if (A[i] >= AE) { A[i] = AE; DY[i] = 1; }
+          placeJet(i);
+        } else {
+          var s = A[i] - AE, ff = Math.min(1, F[i] * F[i]);
+          var sp = UJ * (1 - 0.3 * ff) * (1 - 0.18 * Math.min(1, s / PL));
+          A[i] += sp * dt; SPD[i] = sp;
+          F[i] += (Math.random() - 0.5) * 0.5 * Math.sqrt(dt) * Math.min(1, s / LC + 0.15);
+          if (F[i] > 1.25) F[i] = 1.25; else if (F[i] < -1.25) F[i] = -1.25;
+          placeJet(i);
+          if (A[i] - AE > PL || X[i] > xr || X[i] < -40 || Y[i] > yh || Y[i] < yl) DY[i] = 1;
+        }
       }
       sampT += dt;
       while (sampT >= SDT) { sampT -= SDT; sampleAll(); }
     }
     function prewarm(seconds) {
       var steps = Math.round(seconds / SDT);
-      for (var s = 0; s < steps; s++) advance(SDT);
+      for (var s = 0; s < steps; s++) advance(SDT, false);
     }
 
-    /* ---- layout: place the airfoil in free space beside the hero text ---- */
-    // Text line boxes and buttons in the hero, relative to root (read on resize only, never per frame).
+    /* ---- layout ---- */
+    // Text line boxes and buttons beside the field, relative to root (read on resize only, never per frame).
     // Text inside a closed <details> (other than its summary) is not shown, so it is not an obstacle.
     function hiddenInClosed(el) {
       var d = el && el.closest && el.closest('details');
@@ -1572,8 +1656,7 @@ main:focus { outline: none; }
         r = btns[i].getBoundingClientRect();
         if (r.width > 0 && r.height > 0) out.push([r.left - rr.left, r.top - rr.top, r.right - rr.left, r.bottom - rr.top]);
       }
-      // ruled blocks and the open accordion bodies on the index (they have a light backing):
-      // keep the section off them (bottom edge allows a 2 px gap)
+      // ruled blocks and the open accordion bodies on the index (they have a light backing)
       var blocks = host.querySelectorAll('dl, hr, table, .acc-item[open] > .acc-body');
       for (i = 0; i < blocks.length; i++) {
         if (hiddenInClosed(blocks[i])) continue;
@@ -1581,27 +1664,6 @@ main:focus { outline: none; }
         if (r.width > 0 && r.height > 0) out.push([r.left - rr.left, r.top - rr.top, r.right - rr.left, r.bottom - rr.top - 4]);
       }
       return out;
-    }
-    // Flow-frame bounding box of the outline (units, origin at mid-chord).
-    var FB = (function () {
-      var b = [1e9, 1e9, -1e9, -1e9];
-      for (var k = 0; k < NOUT; k++) {
-        var dx = OUTX[k] - ZMX, dy = OUTY[k];
-        var fx = CA * dx + SA * dy, fy = CA * dy - SA * dx;
-        if (fx < b[0]) b[0] = fx; if (fy < b[1]) b[1] = fy; if (fx > b[2]) b[2] = fx; if (fy > b[3]) b[3] = fy;
-      }
-      return b;
-    })();
-    // Screen boxes of the labels for a candidate placement (wide: at the trailing edge; narrow: left of the LE).
-    function labelBoxes(c, cx, cy, nar) {
-      var s = c / CHORD_U, fs = nar ? 9.5 : 10.5, cw = fs * 0.62;   // mono advance estimate
-      if (nar) {
-        var lex = cx + s * CA * (XMIN - ZMX), x1 = lex - 8, w = 19 * cw;
-        return [[x1 - w, cy - fs * 1.35, x1, cy + fs * 1.6]];   // second line has a subscript below its baseline
-      }
-      var tex = cx + s * CA * (2 - ZMX), tey = cy + s * SA * (2 - ZMX);
-      return [[tex + 2, tey - fs - 8, tex + 4 + 7 * cw, tey - 2],
-              [tex - 19 * cw, tey + 6, tex, tey + 8 + fs * 1.2]];
     }
     function overlap(boxes, obs, pad) {
       var a = 0;
@@ -1616,240 +1678,391 @@ main:focus { outline: none; }
       }
       return a;
     }
-    function inside(boxes) {
-      for (var i = 0; i < boxes.length; i++) {
-        var b = boxes[i];
-        if (b[0] < 2 || b[1] < 2 || b[2] > W - 2 || b[3] > H - 2) return false;
-      }
-      return true;
+    // Narrow screens: the engine fires to the right, the network sits to its left; boxes relative to (hx, hy).
+    function narrowBoxes(s, hx, hy) {
+      var lg = 4.2 * s, sp = 3.1 * s, gap = 2.6 * s + 4, aeMax = (DMAX.xe - X_HEAD) * s;
+      var half = DMAX.re * s + 0.45 * s, nnL = hx - gap - 3 * lg - 3, rj = Math.sqrt(EPS_OPT) * s;
+      var top = Math.min(hy - 2 * sp - 3, hy - half) - 7;
+      return [
+        [nnL, hy - 2 * sp - 3, hx - gap + 3, hy + 2 * sp + 3],                  // network
+        [hx - 2.2 * s, hy - half, hx + aeMax, hy + half],                       // engine
+        [hx + aeMax, hy - 1.5 * rj, W, hy + 1.5 * rj],                          // plume, to the edge
+        [nnL, top - FS * 1.3, nnL + READW, top]                                 // readout line
+      ];
     }
-    function place(obs) {
-      var pref, minC, teX, prefY;
-      if (!narrow) {
-        pref = Math.min(Math.max(240, 0.36 * W), 0.46 * W);
-        minC = Math.min(pref, Math.max(200, 0.26 * W));
-        // leave room right of the trailing edge for the 'alpha 6.0 deg' label (see labelBoxes)
-        teX = W - Math.max(28, 0.055 * W, 7 * 10.5 * 0.62 + 12);
-        prefY = H * 0.5;
-      } else {
-        pref = PF.clamp(0.42 * W, 110, 230);
-        minC = Math.min(pref, 96);
-        teX = W - 14;
-        prefY = H - 0.1 * pref;
-      }
-      var best = null, bestA = Infinity, pick = null, pickScore = -Infinity;
-      for (var c = pref; c >= minC - 0.5; c *= 0.94) {
-        var s = c / CHORD_U, cx = teX - s * FB[2];
-        var top = -s * FB[3], bot = -s * FB[1];          // airfoil extent above/below CY (px)
-        var lo = Math.max(4 - top + (narrow ? 0 : 14), 0.12 * H), hi = H - (narrow ? 8 : 22) - bot;
-        if (hi < lo) continue;
-        for (var cy = lo; cy <= hi; cy += 4) {
-          var boxes = [[cx + s * FB[0], cy + top, cx + s * FB[2], cy + bot]].concat(labelBoxes(c, cx, cy, narrow));
-          if (!inside(boxes)) continue;                  // keep the section and both labels on the canvas
-          var a = overlap(boxes, obs, 6);
-          if (a === 0) {
-            // prefer a large chord, then closeness to the preferred height
-            var score = c / pref - 1.5 * Math.abs(cy - prefY) / H;
-            if (score > pickScore) { pickScore = score; pick = { c: c, cx: cx, cy: cy }; }
-          } else if (a < bestA) { bestA = a; best = { c: c, cx: cx, cy: cy }; }
+    function placeNarrow(obs) {
+      var s0 = PF.clamp(0.0105 * W, 3.6, 7), scales = [1, 0.86, 0.74];
+      var best = null, bestA = Infinity;
+      for (var k = 0; k < scales.length; k++) {
+        var s = s0 * scales[k], aeMax = (DMAX.xe - X_HEAD) * s, pmin = Math.max(64, 14 * s);
+        var left = 2.6 * s + 4 + 3 * 4.2 * s + 10, pick = null, pickScore = -Infinity;
+        for (var hx = W - pmin - aeMax; hx >= left; hx -= 6) {
+          for (var hy = 0.08 * H; hy <= 0.9 * H; hy += 4) {
+            var boxes = narrowBoxes(s, hx, hy);
+            if (boxes[0][1] < 4 || boxes[3][1] < 4 || boxes[0][3] > H - 4 || boxes[3][2] > W - 4) continue;
+            var a = overlap(boxes, obs, 6);
+            if (a === 0) {
+              var score = -0.35 * hx / W - Math.abs(hy - 0.4 * H) / H;
+              if (score > pickScore) { pickScore = score; pick = { s: s, hx: hx, hy: hy }; }
+            } else if (a < bestA) { bestA = a; best = { s: s, hx: hx, hy: hy }; }
+          }
         }
+        if (pick) return pick;
       }
-      if (pick) return pick;
-      if (best) return best;
-      return { c: pref, cx: teX - (pref / CHORD_U) * FB[2], cy: prefY };
+      return best || { s: s0, hx: W * 0.45, hy: H * 0.4 };
     }
     function layout(w, h) {
-      W = w; H = h; narrow = W < 700;
-      var pl = place(obstacles());
-      chordPx = pl.c; CX = pl.cx; CY = pl.cy;
-      root.__pfLayout = { chordPx: Math.round(chordPx), chordPct: Math.round(1000 * chordPx / W) / 10, cx: Math.round(CX), cy: Math.round(CY), H: H, W: W }; // read by the test page
-      S = chordPx / CHORD_U;
-      UPX = PF.clamp(0.065 * W, 30, 72);
-      GP_MAX = 0.4 * GAMMA0;   // weak: 40 % of the airfoil's bound circulation
-      var n = W >= 900 ? 600 : W <= 520 ? 220 : Math.round(220 + (W - 520));
-      alloc(n);
-      PV.s = 0; PV.ok = false;
-      buildPaths();
-    }
-
-    function buildPaths() {
-      airPath = new Path2D();
-      for (var k = 0; k <= NOUT; k++) {
-        var j = k % NOUT, x = zToScreenX(OUTX[j], OUTY[j]), y = zToScreenY(OUTX[j], OUTY[j]);
-        if (k === 0) airPath.moveTo(x, y); else airPath.lineTo(x, y);
+      W = w; H = h; vert = W >= 900;
+      FS = vert ? 10.5 : 9.5;
+      var obs = obstacles();
+      if (vert) {
+        xFree = 0;
+        for (var i = 0; i < obs.length; i++) if (obs[i][2] < 0.8 * W && obs[i][2] > xFree) xFree = obs[i][2];
+        xFree = Math.max(xFree + 24, 0.4 * W);
+        S = PF.clamp(0.0125 * H, 6.5, 12);
+        LG = PF.clamp(0.045 * H, 26, 42); SP = PF.clamp(0.034 * H, 20, 30); RN = 3.6;
+        GAPNE = 2.1 * S + 2.2 * FS + 12;
+        READW = 31 * FS * 0.62;
+        var halfE = (DMAX.re + 0.45) * S;
+        HX = Math.min((xFree + W) / 2, W - 16 - READW - halfE - 22);
+        HX = Math.max(HX, xFree + 2 * SP + 8);
+        HY = 0.07 * H + 2.4 * FS + 3 * LG + GAPNE;
+        PHI0 = Math.PI / 2; GS = -1;
+        UJ = PF.clamp(0.32 * H, 150, 300); VIN = PF.clamp(0.02 * W, 16, 30); MAXLEN = 40;
+        RAMB = PF.clamp(0.5 * (W - xFree), 160, 360);
+      } else {
+        READW = 28 * FS * 0.62;
+        var pl = placeNarrow(obs);
+        S = pl.s; HX = pl.hx; HY = pl.hy;
+        LG = 4.2 * S; SP = 3.1 * S; RN = 2.4; GAPNE = 2.6 * S + 4;
+        PHI0 = 0; GS = 1;
+        UJ = PF.clamp(0.45 * W, 120, 260); VIN = PF.clamp(0.03 * W, 10, 24); MAXLEN = 30;
+        RAMB = PF.clamp(0.2 * H, 90, 170);
       }
-      airPath.closePath();
-      refPath = {
-        lex: zToScreenX(XMIN, 0), ley: zToScreenY(XMIN, 0),
-        tex: zToScreenX(2, 0), tey: zToScreenY(2, 0),
-        len: Math.max(16, Math.min(chordPx * 0.14, W - zToScreenX(2, 0) - 6))
-      };
-      if (reduced) buildStatic();
-    }
-
-    function buildStatic() {
-      // 36 streamlines integrated once (arc-length RK2), seeded evenly far upstream
-      staticPath = new Path2D();
-      var n = 36, ds = 2.5, maxSteps = Math.ceil(3 * W / ds) + 200;
-      for (var j = 0; j < n; j++) {
-        var x = -4, y = H * (-0.08 + 1.16 * (j + 0.5) / n);
-        staticPath.moveTo(x, y);
-        for (var s = 0; s < maxSteps; s++) {
-          vel(x, y);
-          var sp = Math.hypot(V.x, V.y) || 1e-9;
-          var mx = x + 0.5 * ds * V.x / sp, my = y + 0.5 * ds * V.y / sp;
-          vel(mx, my);
-          sp = Math.hypot(V.x, V.y) || 1e-9;
-          x += ds * V.x / sp; y += ds * V.y / sp;
-          fixInside(x, y); x = P.x; y = P.y;
-          staticPath.lineTo(x, y);
-          if (x > W + 4 || y < -60 || y > H + 60) break;
+      WALL = 0.45 * S;
+      RJ = Math.sqrt(EPS_OPT) * S; LC = CELL * 2 * RJ;
+      gim = 0; gimT = 0; ghostCache = {};
+      setFrame();
+      setEps(OPT.eps);
+      setFrame();
+      // network nodes (screen, not gimballed)
+      nodes = [];
+      for (var l = 0; l < LAYERS.length; l++) {
+        var row = [];
+        for (var j = 0; j < LAYERS[l]; j++) {
+          var o = (j - (LAYERS[l] - 1) / 2) * SP, d = GAPNE + (LAYERS.length - 1 - l) * LG;
+          row.push(vert ? [HX + o, HY - d] : [HX - d, HY + o]);
         }
+        nodes.push(row);
       }
+      root.__pfLayout = { vert: vert, S: Math.round(S * 100) / 100, hx: Math.round(HX), hy: Math.round(HY), W: W, H: H,
+        xFree: Math.round(xFree), aeMax: Math.round((DMAX.xe - X_HEAD) * S) };   // read by checks
+      var n = vert ? [300, 32, 240] : W <= 520 ? [120, 14, 90] : [180, 20, 150];
+      alloc(n[0], n[1], n[2]);
+    }
+
+    /* ---- engine geometry in the local frame (x along the axis from the injector face, y radial) ---- */
+    function buildEngine(d) {
+      var inner = new Path2D(), wall = new Path2D(), n = d.px.length, i;
+      function lx(k) { return (d.px[k] - X_HEAD) * S; }
+      for (i = 0; i < n; i++) { if (i === 0) inner.moveTo(lx(i), -d.pr[i] * S); else inner.lineTo(lx(i), -d.pr[i] * S); }
+      for (i = n - 1; i >= 0; i--) inner.lineTo(lx(i), d.pr[i] * S);
+      inner.closePath();
+      for (var sg = -1; sg <= 1; sg += 2) {
+        for (i = 0; i < n; i++) { var y = sg * d.pr[i] * S; if (i === 0) wall.moveTo(lx(i), y); else wall.lineTo(lx(i), y); }
+        for (i = n - 1; i >= 0; i--) wall.lineTo(lx(i), sg * (d.pr[i] * S + WALL));
+        wall.closePath();
+      }
+      var hr = RC * S + WALL;
+      var head = new Path2D();
+      head.rect(-0.55 * S, -hr, 0.55 * S, 2 * hr);
+      head.ellipse(-0.55 * S, 0, 1.5 * S, 0.62 * hr, 0, Math.PI / 2, 1.5 * Math.PI);
+      head.closePath();
+      return { inner: inner, wall: wall, head: head };
+    }
+    function ghostPath(eps) {
+      var key = eps.toFixed(4);
+      if (ghostCache[key]) return ghostCache[key];
+      var d = design(eps), p = new Path2D(), n = d.px.length, i, start = 12;   // from the throat region onward
+      for (var sg = -1; sg <= 1; sg += 2)
+        for (i = start; i < n; i++) {
+          var x = (d.px[i] - X_HEAD) * S, y = sg * d.pr[i] * S;
+          if (i === start) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+      ghostCache[key] = p;
+      return p;
     }
 
     /* ---- colours ---- */
     function setColors() {
       col = PF.colors(); dark = PF.isDark();
-      var c = parseRGB(col.accent);
       if (!ctx) return;
-      if (!c) { strokeFill = col.accent; return; }
-      var g;
-      if (!narrow) {
-        // quiet over the left part where the text sits
-        // stops follow the airfoil: faint over the text, full around the section, softer downstream
-        var le = zToScreenX(XMIN, 0) / W, te = zToScreenX(2, 0) / W, pre = Math.max(0.05, le - 0.35 * chordPx / W);
-        g = ctx.createLinearGradient(0, 0, W, 0);
-        g.addColorStop(0, rgba(c, 0.2));
-        g.addColorStop(Math.min(pre, 0.97), rgba(c, 0.28));
-        g.addColorStop(Math.min(Math.max(le, pre + 0.01), 0.98), rgba(c, 0.9));
-        g.addColorStop(Math.min(Math.max(te, le + 0.02), 0.99), rgba(c, 1));
-        g.addColorStop(1, rgba(c, 0.75));
-      } else {
-        // text covers the full width: emphasise only the area around the airfoil
-        g = ctx.createRadialGradient(CX, CY, 0, CX, CY, Math.max(W, H) * 0.9);
-        g.addColorStop(0, rgba(c, 1));
-        g.addColorStop(Math.min(0.9, chordPx * 0.75 / (Math.max(W, H) * 0.9)), rgba(c, 0.85));
-        g.addColorStop(Math.min(0.95, chordPx * 1.6 / (Math.max(W, H) * 0.9)), rgba(c, 0.3));
-        g.addColorStop(1, rgba(c, 0.2));
-      }
-      strokeFill = g;
+      var c = parseRGB(col.accent), cj = parseRGB(col.accentInk) || c;
+      if (!c) { ambFill = col.accent; jetFill = col.accentInk || col.accent; return; }
+      // entrained air fades out across the band around the jet axis
+      var g = vert ? ctx.createLinearGradient(HX - RAMB, 0, HX + RAMB, 0) : ctx.createLinearGradient(0, HY - RAMB, 0, HY + RAMB);
+      g.addColorStop(0, rgba(c, 0));
+      g.addColorStop(0.3, rgba(c, 0.7));
+      g.addColorStop(0.5, rgba(c, 1));
+      g.addColorStop(0.7, rgba(c, 0.7));
+      g.addColorStop(1, rgba(c, 0));
+      ambFill = g;
+      setJetFill(cj);
+    }
+    function setJetFill(cj) {
+      cj = cj || parseRGB(col.accentInk) || parseRGB(col.accent);
+      if (!ctx || !cj) return;
+      toScreen(0, 0); var x0 = P.x, y0 = P.y;
+      toScreen(AE + PL, 0);
+      var g = ctx.createLinearGradient(x0, y0, P.x, P.y), fe = AE / (AE + PL);
+      g.addColorStop(0, rgba(cj, 0.55));
+      g.addColorStop(Math.min(0.9, fe), rgba(cj, 0.95));
+      g.addColorStop(Math.min(0.95, fe + 0.35 * (1 - fe)), rgba(cj, 0.7));
+      g.addColorStop(1, rgba(cj, 0.12));
+      jetFill = g;
     }
 
     /* ---- drawing ---- */
-    var paths = [];
-    // "C_L = 1.20 (ideal)" with a subscript L; align 'left' or 'right' at x.
-    function drawCL(x, y, fs, fm, align) {
-      var t1 = 'C', t2 = 'L', t3 = ' \u2248 ' + CL.toFixed(2) + ' (ideal)';
-      ctx.font = fs + 'px ' + fm; var w1 = ctx.measureText(t1).width, w3 = ctx.measureText(t3).width;
-      ctx.font = (fs * 0.78).toFixed(1) + 'px ' + fm; var w2 = ctx.measureText(t2).width;
-      var x0 = align === 'right' ? x - (w1 + w2 + w3) : x;
-      ctx.textAlign = 'left';
-      ctx.font = fs + 'px ' + fm; ctx.fillText(t1, x0, y);
-      ctx.font = (fs * 0.78).toFixed(1) + 'px ' + fm; ctx.fillText(t2, x0 + w1, y + fs * 0.28);
-      ctx.font = fs + 'px ' + fm; ctx.fillText(t3, x0 + w1 + w2, y);
-    }
-    function drawLabels() {
-      var fs = narrow ? 9.5 : 10.5, fm = col.fontMono || 'monospace';
-      var aText = '\u03b1 ' + ALPHA_DEG.toFixed(1) + '\u00b0';
-      ctx.save();
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = col.muted;
-      if (narrow) {
-        // two short lines to the left of the leading edge
-        var lx = refPath.lex - 8;
-        ctx.font = fs + 'px ' + fm;
-        ctx.textAlign = 'right';
-        ctx.fillText(aText, lx, CY - fs * 0.65);
-        drawCL(lx, CY + fs * 0.75, fs, fm, 'right');
-        ctx.restore();
-        return;
-      }
-      // angle mark at the trailing edge: freestream reference (solid), chord extension (dashed), arc
-      var tx = refPath.tex, ty = refPath.tey, len = refPath.len;
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = col.lineStrong;
-      ctx.beginPath(); ctx.moveTo(tx + 3, ty); ctx.lineTo(tx + len, ty); ctx.stroke();
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(tx + 3 * CA, ty + 3 * SA); ctx.lineTo(tx + len * CA, ty + len * SA); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath(); ctx.arc(tx, ty, len * 0.8, 0, ALPHA, false); ctx.stroke();
-      ctx.font = fs + 'px ' + fm;
-      ctx.textAlign = 'left';
-      ctx.fillText(aText, tx + 4, ty - fs * 0.5 - 4);
-      drawCL(tx, ty + 7 + fs * 0.6, fs, fm, 'right');
-      ctx.restore();
-    }
-    function drawAirfoil() {
-      ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = col.surface2;
-      ctx.fill(airPath);
-      ctx.lineWidth = narrow ? 1.25 : 1.5;
-      ctx.strokeStyle = col.lineStrong;
-      ctx.stroke(airPath);
-      ctx.restore();
-    }
-    function drawStreaks() {
-      var amax = dark ? 0.38 : 0.62;
-      for (var b = 0; b < NB; b++) paths[b] = new Path2D();
-      var per = (L + 1) / NB;
+    var pathsA = [], pathsJ = [];
+    function drawStreaks(amax, jmax, clip) {
+      for (var b = 0; b < NB; b++) { pathsA[b] = new Path2D(); pathsJ[b] = new Path2D(); }
+      var pathsI = clip ? [] : null;
+      if (clip) for (b = 0; b < NB; b++) pathsI[b] = new Path2D();
       for (var i = 0; i < N; i++) {
         var c = TC[i];
         if (c === 0) continue;
-        var base = i * L, h = TH[i];
+        var base = i * L, h = TH[i], set = TP[i] === 0 ? pathsA : TP[i] === 1 && clip ? pathsI : pathsJ;
         var px, py, k = 0, bcur = -1, p;
         if (!DY[i]) { px = X[i]; py = Y[i]; }
         else { px = TX[base + h]; py = TY[base + h]; h = (h - 1 + L) % L; c -= 1; }
+        var kmax = Math.max(2, Math.min(L, Math.round(MAXLEN / Math.max(0.5, SPD[i] * SDT))));
+        if (c > kmax) c = kmax;
+        var per = (c + 1) / NB;
         for (var s = 0; s < c; s++, k++) {
           var qx = TX[base + h], qy = TY[base + h];
           var b2 = Math.min(NB - 1, Math.floor(k / per));
-          if (b2 !== bcur) { p = paths[b2]; p.moveTo(px, py); bcur = b2; }
+          if (b2 !== bcur) { p = set[b2]; p.moveTo(px, py); bcur = b2; }
           p.lineTo(qx, qy);
           px = qx; py = qy;
           h = (h - 1 + L) % L;
         }
       }
       ctx.save();
-      ctx.lineWidth = 1;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = strokeFill || col.accent;
+      ctx.lineWidth = 1; ctx.lineCap = 'round';
       for (var bb = 0; bb < NB; bb++) {
-        var f = 1 - bb / NB;
-        ctx.globalAlpha = amax * Math.pow(f, 1.25);
-        ctx.stroke(paths[bb]);
+        var f = Math.pow(1 - bb / NB, 1.25);
+        ctx.strokeStyle = ambFill || col.accent; ctx.globalAlpha = amax * f; ctx.stroke(pathsA[bb]);
+        ctx.strokeStyle = jetFill || col.accentInk; ctx.globalAlpha = jmax * f; ctx.stroke(pathsJ[bb]);
+      }
+      ctx.restore();
+      return pathsI;
+    }
+    function local(fn) {
+      ctx.save();
+      ctx.translate(HX, HY);
+      ctx.rotate(phi);
+      fn();
+      ctx.restore();
+    }
+    function shockStrength() { return PF.clamp(1.8 * Math.abs(RE - RJ) / RJ, 0, 1); }
+    function drawPlumeFill() {
+      // the diamonds between the crossing waves, filled faintly (they fade as p_e approaches p_a)
+      var str = shockStrength();
+      if (str < 0.02) return;
+      local(function () {
+        ctx.fillStyle = col.surface2;
+        for (var n = 0; n * LC < PL; n++) {
+          var c0 = AE + (n + 0.5) * LC, c1 = AE + (n + 1.5) * LC, s1 = AE + (n + 1) * LC, b1 = plumeR((n + 1) * LC);
+          ctx.globalAlpha = Math.min(1, 1.4 * str) * Math.exp(-0.5 * n);
+          ctx.beginPath();
+          if (n === 0) { ctx.moveTo(AE, -RE); ctx.lineTo(c0, 0); ctx.lineTo(AE, RE); ctx.closePath(); }
+          ctx.moveTo(c0, 0); ctx.lineTo(s1, b1); ctx.lineTo(c1, 0); ctx.lineTo(s1, -b1); ctx.closePath();
+          ctx.fill();
+        }
+      });
+    }
+    function drawPlumeLines() {
+      var str = shockStrength();
+      local(function () {
+        ctx.lineWidth = 1;
+        // centre line, drawing style
+        ctx.strokeStyle = col.lineStrong;
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([10, 3, 2, 3]);
+        ctx.beginPath(); ctx.moveTo(-2.6 * S, 0); ctx.lineTo(AE + PL, 0); ctx.stroke();
+        ctx.setLineDash([]);
+        // shock diamonds: the waves from the lip cross on the axis and reflect at the boundary every cell
+        if (str > 0.02) {
+          ctx.strokeStyle = col.muted;
+          for (var n = 0; n * LC < PL; n++) {
+            var s0 = n * LC, s1 = (n + 1) * LC, b0 = plumeR(s0), b1 = plumeR(s1);
+            ctx.globalAlpha = 0.6 * str * Math.exp(-0.6 * n);
+            ctx.beginPath();
+            ctx.moveTo(AE + s0, -b0); ctx.lineTo(AE + s1, b1);
+            ctx.moveTo(AE + s0, b0); ctx.lineTo(AE + s1, -b1);
+            ctx.stroke();
+          }
+        }
+      });
+    }
+    function drawEngine(pathsI, jmax) {
+      local(function () {
+        // previous designs from the search, newest darkest
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = col.muted;
+        ctx.setLineDash([3, 3]);
+        for (var g = 0; g < OPT.ghosts.length; g++) {
+          if (Math.abs(OPT.ghosts[g] - OPT.eps) < 0.01) continue;
+          ctx.globalAlpha = 0.45 * Math.pow(0.62, g);
+          ctx.stroke(ghostPath(OPT.ghosts[g]));
+        }
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = col.bg;
+        ctx.fill(eng.inner);
+      });
+      if (pathsI) {                                       // gas inside the engine, clipped to its walls
+        ctx.save();
+        ctx.translate(HX, HY); ctx.rotate(phi);
+        ctx.clip(eng.inner);
+        ctx.rotate(-phi); ctx.translate(-HX, -HY);
+        ctx.lineWidth = 1; ctx.lineCap = 'round';
+        ctx.strokeStyle = jetFill || col.accentInk;
+        for (var bb = 0; bb < NB; bb++) { ctx.globalAlpha = jmax * Math.pow(1 - bb / NB, 1.25); ctx.stroke(pathsI[bb]); }
+        ctx.restore();
+      }
+      local(function () {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = col.surface2;
+        ctx.fill(eng.wall); ctx.fill(eng.head);
+        ctx.lineWidth = vert ? 1.25 : 1;
+        ctx.strokeStyle = col.muted;
+        ctx.globalAlpha = 0.85;
+        ctx.stroke(eng.wall); ctx.stroke(eng.head);
+        // throat and exit planes
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = col.lineStrong;
+        ctx.setLineDash([1, 3]);
+        var xt = -X_HEAD * S;
+        ctx.beginPath(); ctx.moveTo(xt, -S); ctx.lineTo(xt, S); ctx.moveTo(AE, -RE); ctx.lineTo(AE, RE); ctx.stroke();
+        ctx.setLineDash([]);
+      });
+    }
+    function richParts(str) {
+      var parts = [];
+      for (var i = 0; i < str.length; i++) {
+        var c = str.charAt(i);
+        if (c === '_' && i + 1 < str.length) { parts.push([str.charAt(i + 1), 1]); i++; }
+        else if (parts.length && !parts[parts.length - 1][1]) parts[parts.length - 1][0] += c;
+        else parts.push([c, 0]);
+      }
+      return parts;
+    }
+    function rich(str, x, y, align) {                     // '_c' draws c as a subscript
+      var fm = col.fontMono || 'monospace', parts = richParts(str), ws = [], w = 0, i;
+      var fsub = (FS * 0.78).toFixed(1) + 'px ' + fm, fmain = FS + 'px ' + fm;
+      for (i = 0; i < parts.length; i++) { ctx.font = parts[i][1] ? fsub : fmain; ws.push(ctx.measureText(parts[i][0]).width); w += ws[i]; }
+      var x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x;
+      for (i = 0; i < parts.length; i++) {
+        ctx.font = parts[i][1] ? fsub : fmain;
+        ctx.fillText(parts[i][0], x0, parts[i][1] ? y + FS * 0.3 : y);
+        x0 += ws[i];
+      }
+      return w;
+    }
+    function drawNetwork() {
+      var om = (!reduced && OPT.hold < 0 && OPT.t >= 0) ? OPT.t / T_LAYER : -1;
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = col.lineStrong;
+      for (var e = 0; e < EDGES.length; e++) {
+        var E = EDGES[e], a = nodes[E.l][E.i], b = nodes[E.l + 1][E.j];
+        ctx.globalAlpha = 0.14 + 0.36 * Math.abs(E.w);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      }
+      if (om >= 0 && om <= 3) {                          // the forward pass, one layer at a time
+        ctx.fillStyle = col.fg;
+        for (e = 0; e < EDGES.length; e++) {
+          var Q = EDGES[e], u = om - Q.l;
+          if (u < 0 || u > 1) continue;
+          var p = nodes[Q.l][Q.i], q = nodes[Q.l + 1][Q.j];
+          ctx.globalAlpha = 0.2 + 0.6 * Math.abs(Q.w);
+          ctx.beginPath(); ctx.arc(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, vert ? 1.6 : 1.2, 0, TWO_PI); ctx.fill();
+        }
+      }
+      for (var l = 0; l < nodes.length; l++) {
+        var act = om >= l ? Math.exp(-(om - l) * 1.1) : 0;
+        for (var j = 0; j < nodes[l].length; j++) {
+          var n = nodes[l][j];
+          ctx.globalAlpha = 1; ctx.fillStyle = col.bg;
+          ctx.beginPath(); ctx.arc(n[0], n[1], RN, 0, TWO_PI); ctx.fill();
+          ctx.globalAlpha = 0.85; ctx.strokeStyle = col.muted; ctx.stroke();
+          if (act > 0.02) { ctx.globalAlpha = 0.85 * act; ctx.fillStyle = col.fg; ctx.fill(); }
+        }
       }
       ctx.restore();
     }
-    function drawStatic() {
+    function readout() {
+      return {
+        a: 'ε ' + D.eps.toFixed(2) + '   θ_n ' + D.tn.toFixed(1) + '°   θ_e ' + D.te.toFixed(1) + '°',
+        b: 'p_e/p_a ' + D.pepa.toFixed(2) + '   C_F ' + D.cf.toFixed(3) + ' (ideal)',
+        c: 'iter ' + pad2(OPT.k) + (OPT.hold >= 0 ? ' · converged' : ''),
+        n: 'iter ' + pad2(OPT.k) + ' · ε ' + D.eps.toFixed(2) + ' · C_F ' + D.cf.toFixed(3)
+      };
+    }
+    function drawLabels() {
+      var r = readout();
       ctx.save();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = strokeFill || col.accent;
-      ctx.globalAlpha = dark ? 0.5 : 0.65;
-      ctx.stroke(staticPath);
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillStyle = col.muted;
+      if (vert) {
+        var top = nodes[0][0][1];
+        rich('p_c 7 MPa · p_a 101 kPa · γ 1.2', HX, top - 1.5 * FS - 4, 'center');
+        var outs = ['ε', 'θ_n', 'θ_e'], last = nodes[nodes.length - 1];
+        for (var j = 0; j < last.length; j++) rich(outs[j], last[j][0], last[j][1] + RN + FS * 0.9, 'center');
+        var lx = HX + (DMAX.re + 0.45) * S + 22, ly = HY + 0.6 * FS;
+        rich(r.a, lx, ly, 'left');
+        rich(r.b, lx, ly + 1.6 * FS, 'left');
+        ctx.globalAlpha = OPT.hold >= 0 ? 1 : 0.8;
+        rich(r.c, lx, ly + 3.2 * FS, 'left');
+      } else {
+        var b = narrowBoxes(S, HX, HY)[3];
+        rich(r.n, b[0], (b[1] + b[3]) / 2, 'left');
+      }
       ctx.restore();
     }
     function draw() {
-      if (!ctx) return;
+      if (!ctx || !D) return;
       ctx.clearRect(0, 0, W, H);
-      if (reduced) drawStatic(); else drawStreaks();
-      drawAirfoil();
+      setJetFill();
+      var amax = dark ? 0.32 : 0.5, jmax = dark ? 0.5 : 0.8;
+      drawPlumeFill();
+      var pathsI = drawStreaks(amax, jmax, true);
+      drawPlumeLines();
+      drawEngine(pathsI, jmax);
+      drawNetwork();
       drawLabels();
     }
 
     /* ---- wiring ---- */
+    function converge() {                                // reduced motion: the finished search, no noise
+      var e = EPS_HI, g = [];
+      for (var k = 0; k < 40 && Math.abs(Math.log(e / EPS_OPT)) >= 0.004; k++) { g.unshift(e); e = EPS_OPT * Math.pow(e / EPS_OPT, 0.45); }
+      OPT.k = g.length; OPT.ghosts = g.slice(0, 5); OPT.hold = 0; OPT.tw = 1;
+      setEps(e);
+    }
     function relayout() {
       layout(W, H);
+      if (reduced) converge();
       setColors();
-      if (!reduced) {
-        for (var i = 0; i < N; i++) spawn(i, false);
-        prewarm(1.4);
-      }
+      for (var i = 0; i < N; i++) spawn(i, true);
+      prewarm(reduced ? 2.5 : 1.4);
       draw();
     }
     // The page shell calls this when the text beside the field changes (an accordion opens or closes),
-    // so the airfoil is placed in free space again.
+    // so the engine is placed in free space again.
     root.__pfRelayout = function () { if (W > 1 && H > 1 && ctx) relayout(); };
+    root.__pfSeek = function (sec) { for (var t = 0; t < sec; t += SDT) advance(SDT, !reduced); draw(); return { eps: OPT.eps, k: OPT.k, hold: OPT.hold, gimbalDeg: gim / D2R }; };   // checks
     PF.resize(root, function (w, h) {
       if (w < 2 || h < 2) return;
       ctx = PF.canvas(cv, w, h);
@@ -1861,37 +2074,24 @@ main:focus { outline: none; }
 
     if (!reduced) {
       var stats = { ms: 0, n: 0 };
-      root.__pfStats = stats; // average frame cost (ms), read by the test page
+      root.__pfStats = stats; // average frame cost (ms) and search state, read by checks
       PF.loop(root, function (dt) {
         if (!N) return;
         var t0 = performance.now();
-        if (dt > 0) advance(dt);
+        if (dt > 0) advance(Math.min(dt, 0.05), true);
         draw();
         var ms = performance.now() - t0;
-        stats.n += 1; stats.ms += (ms - stats.ms) / Math.min(stats.n, 60); stats.vortex = PV.s; stats.dGamma = PV.dG;
+        stats.n += 1; stats.ms += (ms - stats.ms) / Math.min(stats.n, 60);
+        stats.eps = OPT.eps; stats.k = OPT.k; stats.hold = OPT.hold; stats.gimbalDeg = gim / D2R;
       });
       var host = root.parentElement || root;
       host.addEventListener('pointermove', function (e) {
         if (!W) return;
         var r = root.getBoundingClientRect();
         var px = e.clientX - r.left, py = e.clientY - r.top;
-        var moved = PV.has ? Math.hypot(px - PV.lastX, py - PV.lastY) : 0;
-        PV.lastX = px; PV.lastY = py; PV.has = true;
-        var fx = (px - CX) / S, fy = (CY - py) / S;
-        var zx = ZMX + CA * fx - SA * fy, zy = SA * fx + CA * fy;
-        invert(zx, zy);
-        if (Z.d2 < R2 * 1.02) { PV.ok = false; return; }
-        PV.vr = Z.r; PV.vi = Z.i;
-        var dx = Z.r - MUX, dy = Z.i - MUY, d2 = dx * dx + dy * dy;
-        PV.ir = MUX + R2 * dx / d2; PV.ii = MUY + R2 * dy / d2;     // image point mu + R^2/conj(zeta_v - mu)
-        var m = Z.r * Z.r + Z.i * Z.i, ur = Z.r / m, ui = -Z.i / m;
-        var jr = 1 - (ur * ur - ui * ui), ji = -2 * ur * ui;
-        var jac = Math.max(0.2, Math.hypot(jr, ji));
-        var rc = RC_PX / S / jac;
-        PV.rc2 = rc * rc;
-        PV.ok = true;
-        PV.s = Math.min(1, PV.s + moved / 160);
+        gimT = vert ? PF.clamp((px - HX) / (0.4 * W), -1, 1) * GMAX : PF.clamp((py - HY) / (0.5 * H), -1, 1) * GMAX;
       }, { passive: true });
+      host.addEventListener('pointerleave', function () { gimT = 0; }, { passive: true });
     }
   });
 })();
@@ -8871,12 +9071,12 @@ PF.register('spikepro-evolution', function mount(root) {
     if (t) { focusEl(t); t.scrollIntoView({ block: 'start' }); }
   });
 
-  /* ---------- index accordions: re-place the flow field's airfoil when the text beside it changes ---------- */
+  /* ---------- index accordions: re-place the engine figure when the text beside it changes ---------- */
   var field = $('.home-field');
   var relayoutTimer = 0;
   $$('.acc-item').forEach(function (d) {
     d.addEventListener('toggle', function () {
-      if (!field || window.innerWidth >= 900) return;   // wide screens keep the text and the airfoil apart
+      if (!field || window.innerWidth >= 900) return;   // wide screens keep the text and the engine apart
       clearTimeout(relayoutTimer);
       relayoutTimer = setTimeout(function () { if (field.__pfRelayout) field.__pfRelayout(); }, 60);
     });
