@@ -407,10 +407,11 @@ main:focus { outline: none; }
 <meta property="og:title" content="Anshul Panchal · Engineering Portfolio">
 <meta property="og:description" content="Engineering portfolio of Anshul Panchal, aerospace engineering student at Embry-Riddle: CYPHER OS, WooZOOM MK1, AXYS Labs, PitPRO, ISS SSEP Mission 22, AP3X, SpikePRO, VEDA and DBOT, with interactive models.">
 <meta property="og:url" content="https://anshulseam53-wq.github.io/">
-<meta property="og:image" content="https://anshulseam53-wq.github.io/img/thumb-woozoom-fog-color.jpg">
-<meta property="og:image:width" content="960">
-<meta property="og:image:height" content="654">
-<meta property="og:image:alt" content="Fog visualising the flow over a model in the WooZOOM MK1 wind tunnel">
+<meta property="og:image" content="https://anshulseam53-wq.github.io/img/og-rocket.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The portfolio index: a rocket engine whose nozzle is designed by a small network, with shock diamonds in its plume">
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
@@ -2062,7 +2063,17 @@ main:focus { outline: none; }
     // The page shell calls this when the text beside the field changes (an accordion opens or closes),
     // so the engine is placed in free space again.
     root.__pfRelayout = function () { if (W > 1 && H > 1 && ctx) relayout(); };
-    root.__pfSeek = function (sec) { for (var t = 0; t < sec; t += SDT) advance(SDT, !reduced); draw(); return { eps: OPT.eps, k: OPT.k, hold: OPT.hold, gimbalDeg: gim / D2R }; };   // checks
+    root.__pfSeek = function (sec, fresh) {              // checks and the link-preview capture
+      if (fresh) {                                        // back to the first pass of the first search
+        OPT.k = 0; OPT.hold = -1; OPT.t = -0.6; OPT.high = true; OPT.ghosts = []; OPT.tw = 1; OPT.from = OPT.to = EPS_HI;
+        oseed = 20261128; gim = 0; gimT = 0; setEps(EPS_HI); setFrame();
+        for (var i = 0; i < N; i++) spawn(i, true);
+        prewarm(1.4);
+      }
+      for (var t = 0; t < sec; t += SDT) advance(SDT, !reduced);
+      draw();
+      return { eps: OPT.eps, k: OPT.k, hold: OPT.hold, gimbalDeg: gim / D2R };
+    };
     PF.resize(root, function (w, h) {
       if (w < 2 || h < 2) return;
       ctx = PF.canvas(cv, w, h);
