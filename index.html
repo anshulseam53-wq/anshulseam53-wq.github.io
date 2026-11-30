@@ -707,7 +707,7 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
       </aside>
     </div>
     <section class="lab" id="lab-cypher-umbrella" aria-labelledby="lab-cypher-umbrella-t">
-      <header class="lab-head"><span class="lab-tag">LAB</span><h2 id="lab-cypher-umbrella-t">Folding umbrella D0.3 in 3D</h2><p class="lab-note">The 102-part folding-drone design in its three fold states, plus a momentum-theory hover screen. Concept geometry; nothing here is analysed for strength or flight.</p></header>
+      <header class="lab-head"><span class="lab-tag">LAB</span><h2 id="lab-cypher-umbrella-t">Folding umbrella D0.3 in 3D</h2><p class="lab-note">Watch the 102-part folding-drone design close and go into its case, step by step, in an illustrative animation; then turn its three CAD fold states in 3D and try the momentum-theory hover screen. Concept geometry; nothing here is analysed for strength or flight.</p></header>
       <div class="lab-body" data-module="cypher-umbrella"></div>
     </section>
     <nav class="pager" aria-label="More projects">
@@ -2477,6 +2477,505 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
 
 </script>
 <script>
+/* js/mod-umbrella-fold.js */
+/* umbrella-fold: the "Close & stow" view of the cypher-umbrella lab. An illustrative three.js animation of the D0.3
+   flying umbrella folding from flight into its case, drawn for this page from the D0.3 numbers (mm, Z up, hub axis at
+   x = y = 0, the same frame as the display meshes). The CAD defines the flight, mid-fold and stowed states; the motion
+   between them, the order of steps, the case handling and the hand are drawn stand-ins.
+   window.PFUmbrellaFold(T, canvas, gl, { stage, reduced, time(t, moving) }) -> lab API; .STEPS and .SEG_S are shared. */
+(function () {
+  'use strict';
+  var PF = window.PF;
+
+  var STEPS = [
+    { n: 'Flight', t: 'Flight: four two-blade rotors in ring guards spin above the open 900 mm canopy.' },
+    { n: 'Rotors stop', t: 'Rotors stop: the blades spin down and park in line with their arms.' },
+    { n: 'Canopy closes', t: 'Canopy closes: the 16 ribs swing down around the mast and the membrane furls into a narrow sleeve.' },
+    { n: 'Guards off', t: 'Guards off: the four ring guards unclip, lift off and are parked over the hub as flat bands (drawn simply).' },
+    { n: 'Pods fold', t: 'Pods and blades fold: each motor pod turns 90° and its blades fold back along the arm.' },
+    { n: 'Arms retract', t: 'Arms retract: the telescoping arms slide in toward the hub; arms, pods and blades now sit as in the CAD’s mid-fold state.' },
+    { n: 'Arms down', t: 'Arms fold down: the arms swing down along the mast, the guard bands slide over the bundle and the case is set out beside it.' },
+    { n: 'Into case', t: 'Into the case: a hand grips the hub, lifts the bundle over to the case, lowers it into the tube and presses it home.' },
+    { n: 'Case closed', t: 'Case closed: the hand puts the lid on and lets go, leaving the stowed state of the CAD.' }
+  ];
+  var LAST = STEPS.length - 1;
+  var SEG_S = [1.6, 2.1, 1.8, 1.8, 1.3, 2.1, 4.2, 3.4]; // seconds per segment when playing (17.3 s in all)
+  var D2R = Math.PI / 180, TAU = Math.PI * 2;
+  function cl(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function sm(x) { x = cl(x); return x * x * (3 - 2 * x); }
+  function ss(x, a, b) { return sm((x - a) / (b - a)); }
+  function lerp(a, b, s) { return a + (b - a) * s; }
+  function lerp3(a, b, s) { return [lerp(a[0], b[0], s), lerp(a[1], b[1], s), lerp(a[2], b[2], s)]; }
+
+  /* ---------------- dimensions (mm), from the D0.3 display meshes ---------------- */
+  var ARM_PHI = [45, 135, 225, 315].map(function (d) { return d * D2R; });
+  var PIV_R = 30, PIV_Z = 40;                 // arm hinge on the hub underside
+  var ARM_L = 192, EXT2 = 170, EXT3 = 340;     // three nested square tubes (14, 12, 10 mm)
+  var MOTOR_X = 200;                           // motor centre along the arm, retracted (570 mm from the axis extended)
+  var ROTOR_Z = 25;                            // prop plane above the arm axis
+  var RIBS = 16, RIB_PR = 17, RIB_PZ = -3, RIB_L0 = 437, RIB_L1 = 127, RIB_A0 = -13 * D2R;
+  var FLOOR = -260, HOME_Z = FLOOR + 185;      // floor under the hovering umbrella; HOME_Z: bundle height when it is in the case
+  var BAND_PARK = 72, BAND_DROP = 162.5, BAND_H = 19.5, BAND_R = 42.5;
+  var LID_SEAT = 4;                             // the lid is lowered this far onto the tube at the end
+  var W0 = TAU * 2.2;                           // drawn rotor speed (rad/s), far below the real one
+
+  // camera bearing (from the target toward the eye): front-right, high in flight, lower at the case
+  function camDir(t) { var e = lerp(0.8, 0.48, ss(t, 2, 7)); return [1, -1.25, e]; }
+  var CAM_R = (function () { var x = 1.25, y = 1, l = Math.hypot(x, y); return [x / l, y / l]; })(); // camera right, horizontal
+  var CAM_V = [CAM_R[1], -CAM_R[0]];                                // horizontal, toward the viewer
+  var CASE_XY = [CAM_R[0] * 240, CAM_R[1] * 240];                   // the case stands on the floor beside the bundle (camera right)
+  var LID_POS = [CASE_XY[0] + CAM_R[0] * 122 + CAM_V[0] * 28, CASE_XY[1] + CAM_R[1] * 122 + CAM_V[1] * 28]; // lid flat beside the tube
+  function bez(a, b, c, d, s) { var m = 1 - s, k0 = m * m * m, k1 = 3 * m * m * s, k2 = 3 * m * s * s, k3 = s * s * s; return [0, 1, 2].map(function (i) { return k0 * a[i] + k1 * b[i] + k2 * c[i] + k3 * d[i]; }); }
+  // the hand: yaw of its finger direction, pitch, and where the palm sits for each grip (offset along the fingers, height)
+  var HT = { yaw: -88, pitch: 6, hubOff: 6, hubZ: 76, lidOff: -14, lidZ: 69 };
+
+  /* ---------------- the timeline pose ---------------- */
+  function pose(t, wall) {
+    var P = {};
+    function u(k) { return cl(t - k); }
+    // 1 rotors stop: decelerate to a park in line with the arm
+    var u0 = u(0), wW = wall - Math.PI * Math.round(wall / Math.PI);
+    P.spin = wW * (1 - sm(u0)) - W0 * SEG_S[0] * (1 - u0) * (1 - u0) / 2;
+    P.speed = 1 - u0;
+    // 2 canopy
+    P.can = sm(u(1));
+    // 3 guards: lift, travel in, shrink and stack over the hub
+    P.gu = u(2);
+    // 4 pods turn, blades fold
+    P.pod = ss(u(3), 0, 0.6); P.blade = ss(u(3), 0.35, 1);
+    // 5 arms retract
+    P.ext = 1 - sm(u(4));
+    // 6 arms fold down, then the bands slide over the bundle
+    P.fold = ss(u(5), 0, 0.62); P.band = ss(u(5), 0.6, 1);
+    // case and lid appear beside the bundle while the arms fold down
+    P.caseF = ss(t, 5.1, 5.7);
+    // 7, 8: the hand carries the bundle over into the case, then puts the lid on
+    var a = u(6), b = u(7);
+    var home = [CASE_XY[0], CASE_XY[1], HOME_Z], over = [CASE_XY[0], CASE_XY[1], 175], low = [CASE_XY[0], CASE_XY[1], HOME_Z + 40];
+    var lf = [LID_POS[0], LID_POS[1], FLOOR - 56], seat = home.slice(), above = [home[0], home[1], HOME_Z + LID_SEAT];
+    P.bp = [0, 0, 0]; P.hand = null; P.lid = lf.slice();
+    if (t > 6) {
+      if (a >= 0.24 && a < 0.78) { // one eased move: lift, arc over the tube, then straight down into it
+        var s = sm((a - 0.24) / 0.54);
+        P.bp = s < 0.62 ? bez([0, 0, 0], [0, 0, 190], [CASE_XY[0], CASE_XY[1], 265], over, s / 0.62) : lerp3(over, low, (s - 0.62) / 0.38);
+      } else if (a >= 0.78) P.bp = a < 0.84 ? low : lerp3(low, home, ss(a, 0.84, 0.93));
+    }
+    var hy = HT.yaw * D2R, hc = Math.cos(hy), hs = Math.sin(hy);
+    function hubGrip(bp) { return [bp[0] + hc * HT.hubOff, bp[1] + hs * HT.hubOff, bp[2] + HT.hubZ]; }
+    function lidGrip(l) { return [l[0] + hc * HT.lidOff, l[1] + hs * HT.lidOff, l[2] + 65 + HT.lidZ]; }
+    var away = [-hc * 300, -hs * 300, 380];
+    if (t > 6 && t < 7) {
+      var g0 = hubGrip([0, 0, 0]), A0 = [g0[0] + away[0], g0[1] + away[1], g0[2] + away[2]], p, g = 0;
+      if (a < 0.16) p = lerp3(A0, g0, sm(a / 0.16));
+      else if (a < 0.93) { p = hubGrip(P.bp); g = a < 0.24 ? ss(a, 0.16, 0.24) : a < 0.78 ? 1 : 1 - ss(a, 0.78, 0.84); }
+      else { p = hubGrip(home); p[2] += 60 * ss(a, 0.93, 1); }
+      P.hand = { p: p, g: g, set: 'hub' };
+    }
+    if (t >= 7) P.bp = home;
+    if (t >= 7 && t < 8) {
+      var h0 = hubGrip(home); h0[2] += 60;
+      var q, gg = 0, s2;
+      if (b < 0.22) { s2 = sm(b / 0.22); q = lerp3(h0, lidGrip(lf), s2); q[2] += 110 * Math.sin(Math.PI * s2); }
+      else if (b < 0.3) { q = lidGrip(lf); gg = ss(b, 0.22, 0.3); }
+      else if (b < 0.62) { P.lid = bez(lf, [lf[0], lf[1], lf[2] + 210], [seat[0], seat[1], seat[2] + 120], above, sm((b - 0.3) / 0.32)); q = lidGrip(P.lid); gg = 1; }
+      else if (b < 0.68) { P.lid = lerp3(above, seat, ss(b, 0.62, 0.68)); q = lidGrip(P.lid); gg = 1; }
+      else if (b < 0.76) { P.lid = seat; q = lidGrip(seat); gg = 1 - ss(b, 0.68, 0.76); }
+      else { P.lid = seat; var s3 = ss(b, 0.76, 1), qa = lidGrip(seat); q = [qa[0] + away[0] * s3, qa[1] + away[1] * s3, qa[2] + away[2] * s3 * s3]; }
+      P.hand = { p: q, g: gg, set: 'lid' };
+    }
+    if (t >= 8) P.lid = seat;
+    return P;
+  }
+
+  /* ---------------- geometry helpers ---------------- */
+  function Lab(T, cv, gl, opts) {
+    var stage = opts.stage, reduced = !!opts.reduced, cb = opts.time || function () {};
+    var R = new T.WebGLRenderer({ canvas: cv, context: gl, antialias: true });
+    R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    R.sortObjects = true;
+    var scene = new T.Scene(), cam = new T.PerspectiveCamera(30, 1.6, 1, 20000);
+    cam.up.set(0, 0, 1);
+    var hemi = new T.HemisphereLight(), sun = new T.DirectionalLight();
+    sun.position.set(0.5, 0.8, 1); sun.target.position.set(0, 0, -1);
+    cam.add(sun); cam.add(sun.target); scene.add(cam); scene.add(hemi);
+    function std(o) { return new T.MeshStandardMaterial(Object.assign({ flatShading: true, roughness: 0.8, metalness: 0.04, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, o || {})); }
+    function glass(op) { return new T.MeshStandardMaterial({ flatShading: true, roughness: 0.9, metalness: 0, transparent: true, opacity: op, depthWrite: false, side: T.DoubleSide }); }
+    var M = {
+      hub: std(), hubTop: std(), mast: std(), collar: std(), arm1: std(), arm2: std(), arm3: std(), hinge: std(), pod: std(), bell: std(),
+      blade: std({ roughness: 0.6 }), guard: std(), rib: std(), hand: std({ roughness: 0.95, flatShading: false }), arm: std({ roughness: 0.95, flatShading: false }),
+      mem: glass(0.12), disc: glass(0.06), glass: glass(0.08),
+      edge: new T.LineBasicMaterial({ transparent: true, opacity: 0.3 }), edgeG: new T.LineBasicMaterial({ transparent: true, opacity: 0.5 }),
+      handEdge: new T.LineBasicMaterial({ transparent: true, opacity: 0.18 }),
+      rim: new T.LineBasicMaterial({ transparent: true, opacity: 0.5 }), grid: new T.LineBasicMaterial({ transparent: true, opacity: 0.5 })
+    };
+    var edgeOp = 0.3, glassOp = 0.08, edgeGOp = 0.55;
+    function cyl(r0, r1, h, seg, open) { var g = new T.CylinderGeometry(r1, r0, h, seg || 32, 1, !!open); g.rotateX(Math.PI / 2); return g; } // axis Z, r0 at the bottom
+    function zspan(g, z0, z1) { g.translate(0, 0, (z0 + z1) / 2); return g; }
+    function box(x0, x1, sy, sz, cz) { var g = new T.BoxGeometry(x1 - x0, sy, sz); g.translate((x0 + x1) / 2, 0, cz || 0); return g; }
+    function lathe(prof, seg) { var g = new T.LatheGeometry(prof.map(function (p) { return new T.Vector2(p[0], p[1]); }), seg || 64); g.rotateX(Math.PI / 2); return g; }
+    function add(parent, geo, mat, edges, thr) {
+      var m = new T.Mesh(geo, mat); parent.add(m);
+      if (edges) { var e = new T.LineSegments(new T.EdgesGeometry(geo, thr || 30), edges === true ? M.edge : edges); e.renderOrder = 1; m.add(e); }
+      return m;
+    }
+    // rounded box: a superellipsoid (exponent < 1 squares it off)
+    function blob(a, b, c, e, ws, hs) {
+      var g = new T.SphereGeometry(1, ws || 20, hs || 14), p = g.attributes.position;
+      function f(v) { return (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), e); }
+      for (var i = 0; i < p.count; i++) p.setXYZ(i, a * f(p.getX(i)), b * f(p.getY(i)), c * f(p.getZ(i)));
+      g.computeVertexNormals(); return g;
+    }
+    function capsX(r, len) { var g = new T.CapsuleGeometry(r, len, 4, 10); g.rotateZ(-Math.PI / 2); g.translate(len / 2, 0, 0); return g; }
+
+    /* --- floor and case --- */
+    var grid = new T.GridHelper(1400, 28); grid.rotation.x = Math.PI / 2; grid.position.set(0, 0, FLOOR - 0.3); grid.material = M.grid; scene.add(grid);
+    var caseG = new T.Group(); caseG.position.set(CASE_XY[0], CASE_XY[1], HOME_Z); scene.add(caseG);
+    var tube = add(caseG, lathe([[0, -185], [45, -185], [45, 56], [43, 56], [43, -182], [0, -182]]), M.glass, M.edgeG, 20); tube.renderOrder = 3;
+    var lid = new T.Group(); scene.add(lid);
+    var lidM = add(lid, lathe([[0, 65], [45, 65], [45, 56], [43.2, 56], [43.2, 62], [0, 62]]), M.glass, M.edgeG, 20); lidM.renderOrder = 3;
+
+    /* --- the umbrella --- */
+    var rig = new T.Group(); scene.add(rig);
+    add(rig, zspan(cyl(41, 41, 44, 48), 6, 50), M.hub, true);
+    add(rig, zspan(cyl(41, 40, 10, 48), 50, 60), M.hubTop, true);
+    add(rig, zspan(cyl(17, 17, 14, 32), -9, 5), M.collar, true);
+    add(rig, zspan(cyl(10.5, 10.5, 98, 24), -92, 6), M.mast, true);
+    add(rig, zspan(cyl(12, 12, 5, 24), -97, -92), M.collar, true);
+    // arms
+    var arms = ARM_PHI.map(function (phi) {
+      var hinge = new T.Group(); hinge.position.set(PIV_R * Math.cos(phi), PIV_R * Math.sin(phi), PIV_Z); hinge.rotation.order = 'ZYX'; hinge.rotation.z = phi; rig.add(hinge);
+      var blk = add(rig, box(-11, 11, 22, 12, 0), M.hinge, true); blk.position.set(26 * Math.cos(phi), 26 * Math.sin(phi), PIV_Z); blk.rotation.z = phi;
+      var s1 = add(hinge, box(-4, ARM_L - 4, 14, 14), M.arm1, true);
+      var s2 = add(hinge, box(-4, ARM_L - 4, 12, 12), M.arm2, true);
+      var s3 = add(hinge, box(-4, ARM_L - 4, 10, 10), M.arm3, true);
+      var pod = new T.Group(); hinge.add(pod);
+      add(pod, box(-16, 8, 16, 16), M.hinge, true);                              // clamp on the arm end
+      add(pod, zspan(cyl(12.5, 12.5, 15, 24), -7, 8), M.pod, true);             // motor
+      add(pod, zspan(cyl(11, 10, 12, 24), 8, 20), M.bell, true);                // bell
+      add(pod, zspan(cyl(2.5, 2.5, 10, 10), 20, 30), M.bell, false);            // shaft
+      var prop = new T.Group(); prop.position.z = ROTOR_Z; pod.add(prop);
+      add(prop, zspan(cyl(8, 7, 7, 16), -3.5, 3.5), M.pod, true);
+      var bA = new T.Group(), bB = new T.Group(); prop.add(bA); prop.add(bB);
+      [bA, bB].forEach(function (bg) { add(bg, bladeGeo(), M.blade, true, 25); });
+      var disc = new T.Mesh(new T.CircleGeometry(90, 48), M.disc); disc.renderOrder = 4; prop.add(disc);
+      return { phi: phi, hinge: hinge, s2: s2, s3: s3, pod: pod, prop: prop, bA: bA, bB: bB, disc: disc };
+    });
+    function bladeGeo() { // flat tapered blade from the hub (x 7) to the tip (x 90), with a little twist
+      var pts = [], n = 6, arr = [];
+      for (var i = 0; i <= n; i++) {
+        var s = i / n, x = lerp(7, 90, s), c = lerp(15, 7, s) * (s < 0.15 ? lerp(0.6, 1, s / 0.15) : 1), tw = lerp(22, 8, s) * D2R, th = lerp(2.4, 1, s);
+        var ca = Math.cos(tw) * c / 2, sa = Math.sin(tw) * c / 2;
+        pts.push([[x, -ca, -sa - th / 2], [x, ca, sa - th / 2], [x, ca, sa + th / 2], [x, -ca, -sa + th / 2]]);
+      }
+      function tri(a, b, c) { arr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+      for (i = 0; i < n; i++) for (var j = 0; j < 4; j++) { var j2 = (j + 1) % 4, a = pts[i][j], b = pts[i + 1][j], c = pts[i + 1][j2], d = pts[i][j2]; tri(a, b, c); tri(a, c, d); }
+      [0, n].forEach(function (k) { var r = pts[k]; tri(r[0], r[1], r[2]); tri(r[0], r[2], r[3]); });
+      var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); return g;
+    }
+    // guards: a Ø200 band on a strut across the rotor (unit band, scaled)
+    var guards = ARM_PHI.map(function (phi) {
+      var g = new T.Group(); rig.add(g);
+      var band = add(g, cyl(1, 1, 1, 64, true), M.guard, true);
+      var strut = add(g, box(-1, 1, 1, 1), M.guard, true);
+      return { g: g, band: band, strut: strut, phi: phi };
+    });
+    // canopy: 16 ribs and a membrane rebuilt every frame
+    var ribs = [];
+    for (var k = 0; k < RIBS; k++) {
+      var rg = new T.Group(); rg.rotation.order = 'ZYX'; rg.rotation.z = k * TAU / RIBS; rig.add(rg);
+      var rm = new T.Mesh(box(0, 1, 3, 3), M.rib); rg.add(rm);
+      ribs.push({ g: rg, m: rm, phi: k * TAU / RIBS });
+    }
+    var NR = 14, NA = RIBS * 2;
+    var memPos = new Float32Array((NR + 1) * NA * 3), memIdx = [];
+    for (var i = 0; i < NR; i++) for (var j = 0; j < NA; j++) {
+      var a0 = i * NA + j, a1 = i * NA + (j + 1) % NA, b0 = a0 + NA, b1 = a1 + NA;
+      memIdx.push(a0, b0, b1, a0, b1, a1);
+    }
+    var memGeo = new T.BufferGeometry(); memGeo.setAttribute('position', new T.BufferAttribute(memPos, 3)); memGeo.setIndex(memIdx);
+    var mem = new T.Mesh(memGeo, M.mem); mem.renderOrder = 2; rig.add(mem);
+    var rimPos = new Float32Array(NA * 3), rimGeo = new T.BufferGeometry(); rimGeo.setAttribute('position', new T.BufferAttribute(rimPos, 3));
+    var rim = new T.LineLoop(rimGeo, M.rim); rig.add(rim);
+
+    /* --- the hand: a stand-in right hand (palm centre origin; X toward the fingers, Y toward the thumb, Z out of the back) --- */
+    var hand = new T.Group(); hand.rotation.order = 'ZYX'; scene.add(hand);
+    add(hand, blob(46, 42, 14, 0.55, 24, 16), M.hand, M.handEdge, 40);
+    var wrist = add(hand, blob(20, 33, 14, 0.7), M.arm, false); wrist.position.set(-56, 0, 3);
+    var fore = new T.Group(); fore.position.set(-62, 0, 4); fore.rotation.y = 32 * D2R; hand.add(fore);
+    var foreGeo = new T.CylinderGeometry(37, 29, 420, 24, 1, false); foreGeo.rotateZ(Math.PI / 2); foreGeo.translate(-210, 0, 0); foreGeo.scale(1, 1, 0.62);
+    add(fore, foreGeo, M.arm, false);
+    var FING = [ // knuckle x, y; segment lengths; radius; spread (deg)
+      { x: 40, y: 28, L: [40, 24, 19], r: 8.4, sp: 7 },
+      { x: 44, y: 9.5, L: [44, 27, 20], r: 8.8, sp: 1.5 },
+      { x: 42, y: -9.5, L: [42, 26, 19], r: 8.4, sp: -3 },
+      { x: 35, y: -27, L: [33, 21, 17], r: 7.4, sp: -9 }
+    ];
+    var fingers = FING.map(function (f) {
+      var j0 = new T.Group(); j0.position.set(f.x, f.y, -1); j0.rotation.order = 'ZYX'; hand.add(j0);
+      var j1 = new T.Group(); j1.position.x = f.L[0]; j0.add(j1);
+      var j2 = new T.Group(); j2.position.x = f.L[1]; j1.add(j2);
+      add(j0, capsX(f.r, f.L[0]), M.hand); add(j1, capsX(f.r * 0.93, f.L[1]), M.hand); add(j2, capsX(f.r * 0.86, f.L[2] - f.r * 0.5), M.hand);
+      return { f: f, j: [j0, j1, j2] };
+    });
+    var th0 = new T.Group(); th0.position.set(-24, 30, -6); th0.rotation.order = 'ZYX'; hand.add(th0);
+    var th1 = new T.Group(); th1.position.x = 38; th0.add(th1);
+    var th2 = new T.Group(); th2.position.x = 30; th1.add(th2);
+    add(th0, capsX(12, 38), M.hand); add(th1, capsX(10.5, 30), M.hand); add(th2, capsX(9.5, 20), M.hand);
+    // grip sets: [MCP flex, PIP, DIP, spread] for the four fingers; thumb [yaw, pitch, roll, flex1, flex2] (deg)
+    var GRIP = {
+      open: { f: [-10, 6, 3, 1.4], t: [62, 22, -20, 6, 4] },
+      hub: { f: [84, 16, 8, 0.6], t: [88, 50, -50, 35, 25] },
+      lid: { f: [52, 48, 28, 0.8], t: [86, 50, -46, 40, 30] }
+    };
+    function poseHand(g, set) {
+      var o = GRIP.open, c = GRIP[set] || GRIP.hub;
+      fingers.forEach(function (F) {
+        F.j[0].rotation.set(0, lerp(o.f[0], c.f[0], g) * D2R, F.f.sp * lerp(o.f[3], c.f[3], g) * D2R);
+        F.j[1].rotation.y = lerp(o.f[1], c.f[1], g) * D2R; F.j[2].rotation.y = lerp(o.f[2], c.f[2], g) * D2R;
+      });
+      var tt = o.t.map(function (v, i) { return lerp(v, c.t[i], g) * D2R; });
+      th0.rotation.set(tt[2], tt[1], tt[0]); th1.rotation.y = tt[3]; th2.rotation.y = tt[4];
+    }
+
+    /* --- pose --- */
+    var curT = -1, wall = 0, P0 = null;
+    var gStart = [], gPark = [];
+    ARM_PHI.forEach(function (phi, i) { gStart.push([570 * Math.cos(phi), 570 * Math.sin(phi), PIV_Z + ROTOR_Z]); gPark.push([0, 0, BAND_PARK + 20 * i]); });
+    function applyPose(t) {
+      curT = t;
+      var P = pose(t, wall); P0 = P;
+      rig.position.set(P.bp[0], P.bp[1], P.bp[2]);
+      caseG.visible = lid.visible = P.caseF > 0.001;
+      M.glass.opacity = glassOp * P.caseF; M.edgeG.opacity = edgeGOp * P.caseF;
+      // arms, pods, blades
+      arms.forEach(function (A) {
+        A.hinge.rotation.y = P.fold * 90 * D2R;
+        A.s2.position.x = EXT2 * P.ext; A.s3.position.x = EXT3 * P.ext;
+        A.pod.position.x = MOTOR_X + EXT3 * P.ext;
+        A.pod.rotation.x = -90 * D2R * P.pod;
+        A.prop.rotation.z = P.spin;
+        A.bA.rotation.z = 172 * D2R * P.blade;
+        A.bB.rotation.z = Math.PI + 8 * D2R * P.blade;
+        A.disc.visible = !reduced && P.speed > 0.02;
+        if (A.disc.visible) A.disc.scale.setScalar(1);
+      });
+      M.disc.opacity = 0.09 * P.speed;
+      // guards
+      guards.forEach(function (G, i) {
+        var u = P.gu, s0 = gStart[i], s1 = gPark[i];
+        var lift = ss(u, 0, 0.3) * 60, mv = ss(u, 0.2, 0.85), shrink = ss(u, 0.3, 0.9);
+        var p = lerp3(s0, s1, mv); p[2] = lerp(s0[2] + lift, s1[2], ss(u, 0.55, 1)) + Math.sin(Math.PI * mv) * 40;
+        if (u <= 0) p = s0.slice();
+        p[2] -= BAND_DROP * P.band;
+        G.g.position.set(p[0], p[1], p[2]); G.g.rotation.z = G.phi;
+        var r = lerp(100, BAND_R, shrink), h = lerp(8, BAND_H, shrink);
+        G.band.scale.set(r, r, h);
+        var st = 1 - ss(u, 0.15, 0.55);
+        G.strut.visible = st > 0.01;
+        G.strut.scale.set(r * st, 4 * st + 0.01, 3 * st + 0.01); G.strut.position.z = -4 - 1.5;
+      });
+      // canopy: ribs swing down from -13 deg to hanging, telescoping from 437 to 127 mm; the membrane pleats out, then wraps
+      var c = P.can, ang = lerp(RIB_A0, -88 * D2R, sm(c)), L = lerp(RIB_L0, RIB_L1, ss(c, 0.05, 0.95));
+      var ca = Math.cos(ang), sa = Math.sin(ang), wrap = ss(c, 0.7, 1);
+      ribs.forEach(function (rb) {
+        rb.g.position.set(RIB_PR * Math.cos(rb.phi), RIB_PR * Math.sin(rb.phi), RIB_PZ); rb.g.rotation.y = -ang; rb.m.scale.x = L;
+      });
+      var half = Math.PI / RIBS, sh = Math.sin(half), chh = Math.cos(half);
+      for (var i = 0; i <= NR; i++) {
+        var s = i / NR, rr = RIB_PR + s * L * ca, zz = RIB_PZ + s * L * sa;
+        var r0 = RIB_PR + s * RIB_L0 * Math.cos(RIB_A0) * (L / RIB_L0); // open radius, scaled with the telescoping
+        var w0 = r0 * sh, w = rr * sh, pl = Math.sqrt(Math.max(0, w0 * w0 - w * w)) * (1 - 0.95 * wrap) + 1.2 * wrap * s;
+        for (var j = 0; j < NA; j++) {
+          var phi = j * half, rad = j % 2 ? rr * chh + pl : rr, o = (i * NA + j) * 3;
+          memPos[o] = rad * Math.cos(phi); memPos[o + 1] = rad * Math.sin(phi); memPos[o + 2] = zz - (j % 2 ? pl * 0.25 * (1 - wrap) : 0);
+          if (i === NR) { rimPos[j * 3] = memPos[o]; rimPos[j * 3 + 1] = memPos[o + 1]; rimPos[j * 3 + 2] = memPos[o + 2]; }
+        }
+      }
+      memGeo.attributes.position.needsUpdate = true; memGeo.computeVertexNormals(); memGeo.computeBoundingSphere();
+      rimGeo.attributes.position.needsUpdate = true; rimGeo.computeBoundingSphere();
+      // lid and hand
+      lid.position.set(P.lid[0], P.lid[1], P.lid[2]);
+      hand.visible = !!P.hand;
+      if (P.hand) {
+        hand.position.set(P.hand.p[0], P.hand.p[1], P.hand.p[2]);
+        hand.rotation.set(0, HT.pitch * D2R, HT.yaw * D2R);
+        poseHand(P.hand.g, P.hand.set);
+      }
+    }
+
+    /* --- auto camera: fit every pose along the timeline, then smooth, so it eases in like a film --- */
+    var NS = LAST * 20, rawPts = null, camKeys = null;
+    function corners(b, out) { for (var c = 0; c < 8; c++) out.push(new T.Vector3(c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z)); }
+    function posePoints() {
+      var pts = [];
+      scene.updateMatrixWorld(true);
+      rig.traverse(function (o) { if (o.isMesh && o !== mem && o.visible && o.parent.visible) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); corners(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld), pts); } });
+      for (var j = 0; j < NA; j += 2) pts.push(new T.Vector3(rimPos[j * 3] + rig.position.x, rimPos[j * 3 + 1] + rig.position.y, rimPos[j * 3 + 2] + rig.position.z));
+      if (caseG.visible) [tube, lidM].forEach(function (m) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); corners(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld), pts); });
+      var hr = ss(curT, 5.9, 6.3) * (1 - ss(curT, 7.5, 7.9)); // room for the hand at work above the hub
+      if (hr > 0) { var hz = rig.position.z + 60 + 75 * hr, rx = rig.position.x, ry = rig.position.y; pts.push(new T.Vector3(rx, ry, hz), new T.Vector3(rx + CAM_R[0] * 90 * hr, ry + CAM_R[1] * 90 * hr, hz)); }
+      return pts;
+    }
+    function samplePoints() {
+      var keep = curT < 0 ? 0 : curT, out = [];
+      for (var i = 0; i <= NS; i++) { applyPose(LAST * i / NS); out.push(posePoints()); }
+      applyPose(keep);
+      return out;
+    }
+    function frame3(dir) {
+      var fwd = dir.clone().negate(), rt = new T.Vector3().crossVectors(fwd, cam.up).normalize(), upv = new T.Vector3().crossVectors(rt, fwd);
+      var hpx = cv.clientHeight || 400, ty = Math.tan(cam.fov * Math.PI / 360);
+      return { rt: rt, up: upv, tv: ty * Math.max(0.6, Math.min(0.88, 1 - 70 / hpx)), th: ty * 0.9 * cam.aspect };
+    }
+    function distFor(pts, ctr, dir) {
+      var f = frame3(dir), d = 0, v = new T.Vector3();
+      pts.forEach(function (p) { v.copy(p).sub(ctr); var z = v.dot(dir); d = Math.max(d, z + Math.abs(v.dot(f.rt)) / f.th, z + Math.abs(v.dot(f.up)) / f.tv); });
+      return d;
+    }
+    function fitTo(pts, dir) {
+      var f = frame3(dir), ctr = new T.Box3().setFromPoints(pts).getCenter(new T.Vector3()), v = new T.Vector3(), d;
+      for (var it = 0; it < 3; it++) {
+        d = distFor(pts, ctr, dir);
+        var eye = ctr.clone().addScaledVector(dir, d), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        pts.forEach(function (p) { v.copy(p).sub(eye); var z = -v.dot(dir), x = v.dot(f.rt) / z, y = v.dot(f.up) / z; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+        ctr.addScaledVector(f.rt, (x0 + x1) / 2 * d).addScaledVector(f.up, (y0 + y1) / 2 * d);
+      }
+      return { ctr: ctr, d: distFor(pts, ctr, dir) };
+    }
+    function dirAt(t) { return new T.Vector3().fromArray(camDir(t)).normalize(); }
+    function buildCam() {
+      if (!rawPts) rawPts = samplePoints();
+      var raw = rawPts.map(function (pts, i) { return fitTo(pts, dirAt(LAST * i / NS)); });
+      // distance: running max over +-0.45 step, then a gaussian; centre: gaussian. Then each key is re-checked.
+      var W = Math.round(0.3 * NS / LAST), G = Math.round(0.35 * NS / LAST);
+      function wmax(a, w) { return a.map(function (v, i) { var m = 0; for (var k = Math.max(0, i - w); k <= Math.min(NS, i + w); k++) m = Math.max(m, a[k]); return m; }); }
+      function gauss(a, g) { return a.map(function (v, i) { var sw = 0, s = 0; for (var k = -2 * g; k <= 2 * g; k++) { var q = Math.min(NS, Math.max(0, i + k)), w = Math.exp(-k * k / (2 * g * g)); sw += w; s += a[q] * w; } return s / sw; }); }
+      var ctr = ['x', 'y', 'z'].map(function (c) { return gauss(raw.map(function (r) { return r.ctr[c]; }), G); });
+      var ctrV = raw.map(function (r, i) { return new T.Vector3(ctr[0][i], ctr[1][i], ctr[2][i]); });
+      // distance: running max then a gaussian; then the need at each smoothed centre, smoothed the same way again
+      var d1 = gauss(wmax(raw.map(function (r) { return r.d; }), W), G);
+      var need = d1.map(function (d, i) { return Math.max(d, distFor(rawPts[i], ctrV[i], dirAt(LAST * i / NS))); });
+      var d2 = gauss(wmax(need, Math.round(W / 2)), Math.round(G / 2));
+      camKeys = ctrV.map(function (c, i) { return { ctr: c, d: d2[i] }; });
+    }
+    var touched = false, ctl = new T.OrbitControls(cam, cv);
+    ctl.enableDamping = !reduced; ctl.dampingFactor = 0.12; ctl.enableZoom = false; ctl.rotateSpeed = 0.8;
+    function autoCam(t) {
+      if (!camKeys) buildCam();
+      var x = PF.clamp(t, 0, LAST) / LAST * NS, i = Math.min(NS - 1, Math.floor(x)), f = x - i, a = camKeys[i], b = camKeys[i + 1];
+      var ctr = a.ctr.clone().lerp(b.ctr, f), d = lerp(a.d, b.d, f), dir = dirAt(t);
+      ctl.target.copy(ctr); cam.position.copy(ctr).addScaledVector(dir, d);
+      cam.near = Math.max(1, d / 40); cam.far = d * 10; cam.updateProjectionMatrix();
+      ctl.minDistance = d * 0.15; ctl.maxDistance = d * 3;
+      ctl.update();
+    }
+
+    /* --- render on demand --- */
+    var raf = 0, last = 0, inView = true, active = true, anim = null;
+    function render() { R.render(scene, cam); }
+    function idleSpin() { return !reduced && !anim && curT <= 1e-6; }
+    function kick() { if (!raf && inView && active && !document.hidden) raf = requestAnimationFrame(frame); }
+    function frame(now) {
+      raf = 0;
+      if (!active) return;
+      var dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60, more = false;
+      last = now;
+      var moved = false;
+      if (anim) { more = stepAnim(dt); moved = true; }
+      else if (idleSpin()) { wall += W0 * dt; applyPose(curT); more = true; }
+      if (!touched && moved) autoCam(curT);
+      if (ctl.update()) more = true;
+      render();
+      if (more) kick(); else last = 0;
+    }
+    ctl.addEventListener('change', kick);
+    ctl.addEventListener('start', function () { touched = true; });
+    cv.addEventListener('pointerdown', function () { ctl.enableZoom = true; }, true);
+    cv.addEventListener('focus', function () { ctl.enableZoom = true; });
+    cv.addEventListener('blur', function () { ctl.enableZoom = false; });
+    function onVis() { if (document.hidden) last = 0; kick(); }
+    document.addEventListener('visibilitychange', onVis);
+    var offVis = PF.visible(stage, function (v) { inView = v; if (v) kick(); else last = 0; });
+    function stepAnim(dt) {
+      if (!anim) return false;
+      var dir = anim.to > curT ? 1 : -1, seg = Math.min(LAST - 1, Math.max(0, dir > 0 ? Math.floor(curT + 1e-6) : Math.ceil(curT - 1e-6) - 1));
+      var nt = curT + dir * dt / SEG_S[seg];
+      var done = dir > 0 ? nt >= anim.to : nt <= anim.to;
+      if (done) nt = anim.to;
+      applyPose(nt); cb(nt, !done);
+      if (done) { var a = anim; anim = null; if (a.end) a.end(); return idleSpin(); }
+      return true;
+    }
+    function orbit(dAz, dEl, zoom) {
+      touched = true;
+      var off = cam.position.clone().sub(ctl.target), up = cam.up;
+      if (dAz) off.applyAxisAngle(up, dAz);
+      if (dEl) {
+        var ang = off.angleTo(up), na = PF.clamp(ang + dEl, 0.08, Math.PI - 0.08), axis = new T.Vector3().crossVectors(up, off).normalize();
+        if (axis.lengthSq() > 0) off.applyAxisAngle(axis, na - ang);
+      }
+      if (zoom) off.setLength(PF.clamp(off.length() * zoom, ctl.minDistance, ctl.maxDistance));
+      cam.position.copy(ctl.target).add(off); ctl.update(); render();
+    }
+    function fit() { touched = false; autoCam(curT); render(); }
+    cv.addEventListener('keydown', function (e) {
+      var k = e.key, s = 0.17;
+      if (k === 'ArrowLeft') orbit(-s, 0, 0); else if (k === 'ArrowRight') orbit(s, 0, 0);
+      else if (k === 'ArrowUp') orbit(0, -s, 0); else if (k === 'ArrowDown') orbit(0, s, 0);
+      else if (k === '+' || k === '=') orbit(0, 0, 0.85); else if (k === '-' || k === '_') orbit(0, 0, 1 / 0.85);
+      else if (k === '0' || k === 'Home') fit();
+      else return;
+      e.preventDefault();
+    });
+
+    function theme(c) {
+      var bg = new T.Color(c.bg || '#000'), fg = new T.Color(c.fg || '#fff'), dark = bg.getHSL({}).l < 0.5;
+      function mix(k) { return bg.clone().lerp(fg, k); }
+      R.setClearColor(c.bg, 1);
+      hemi.color.set(dark ? c.fg : c.bg); hemi.groundColor.set(dark ? c.line : c.lineStrong); hemi.intensity = dark ? 0.75 : 0.85;
+      sun.color.set(dark ? c.fg : c.bg); sun.intensity = dark ? 0.7 : 0.6;
+      M.hub.color.copy(mix(0.6)); M.hubTop.color.copy(mix(0.72)); M.collar.color.copy(mix(0.5)); M.mast.color.copy(mix(0.78));
+      M.arm1.color.copy(mix(0.5)); M.arm2.color.copy(mix(0.58)); M.arm3.color.copy(mix(0.66)); M.hinge.color.copy(mix(0.74));
+      M.pod.color.copy(mix(0.34)); M.bell.color.copy(mix(0.46)); M.blade.color.copy(mix(0.24)); M.guard.color.copy(mix(0.82)); M.rib.color.copy(mix(0.62));
+      M.hand.color.copy(mix(dark ? 0.55 : 0.45)); M.arm.color.copy(mix(dark ? 0.48 : 0.4));
+      M.mem.color.set(c.fg); M.mem.opacity = dark ? 0.13 : 0.1;
+      M.disc.color.set(c.fg); M.glass.color.set(c.fg); glassOp = dark ? 0.08 : 0.06;
+      edgeOp = dark ? 0.3 : 0.5; M.edge.color.set(c.fg); M.edge.opacity = edgeOp;
+      M.edgeG.color.set(c.fg); edgeGOp = dark ? 0.55 : 0.6; M.handEdge.color.set(c.fg); M.handEdge.opacity = dark ? 0.16 : 0.25;
+      M.rim.color.set(c.fg); M.rim.opacity = dark ? 0.45 : 0.55;
+      M.grid.color.set(c.lineStrong); M.grid.opacity = 0.5;
+      if (curT >= 0) applyPose(curT);
+      render();
+    }
+
+    applyPose(0);
+    return {
+      render: render, fit: fit, orbit: orbit, theme: theme,
+      size: function (w, h) {
+        R.setSize(w, h, false); cam.aspect = w / Math.max(1, h); cam.updateProjectionMatrix();
+        camKeys = null; if (!touched) autoCam(curT); render();
+      },
+      time: function () { return curT; },
+      seek: function (t) { anim = null; applyPose(PF.clamp(t, 0, LAST)); if (!touched) autoCam(curT); render(); kick(); },
+      animateTo: function (t, end) {
+        t = PF.clamp(t, 0, LAST);
+        if (reduced) { anim = null; applyPose(t); if (!touched) autoCam(curT); render(); if (end) end(); return; }
+        anim = { to: t, end: end }; kick();
+      },
+      playing: function () { return !!anim; },
+      stop: function () { anim = null; },
+      active: function (on) { active = on; if (!on) { anim = null; last = 0; } else { render(); kick(); } },
+      debug: function () { return { t: curT, cam: cam.position.toArray().map(Math.round), target: ctl.target.toArray().map(Math.round), hand: hand.visible, bp: rig.position.toArray().map(Math.round), caseF: +caseG.visible }; },
+      destroy: function () { offVis(); document.removeEventListener('visibilitychange', onVis); active = false; }
+    };
+  }
+
+  window.PFUmbrellaFold = Lab;
+  Lab.STEPS = STEPS; Lab.SEG_S = SEG_S; Lab.LAST = LAST;
+})();
+
+</script>
+<script>
 /* js/mod-cypher-umbrella.js */
 /* cypher-umbrella: "Folding umbrella D0.3" — fold states (renders, optional three.js view) and the momentum-theory
    hover screen for the flying-umbrella design (D0.3). Concept geometry; design numbers. */
@@ -2542,7 +3041,7 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
     '.umb-gl:active{cursor:grabbing}',
     '.umb-gl:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-3px}',
     '.umb-tag,.umb-mode{position:absolute;z-index:2;font-family:var(--font-mono);font-size:var(--step--2);letter-spacing:.1em;text-transform:uppercase;padding:2px 8px;background:var(--bg);border:1px solid var(--line-strong);color:var(--fg);pointer-events:none}',
-    '.umb-tag{left:8px;top:8px}',
+    '.umb-tag{left:8px;top:8px;max-width:calc(100% - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.umb-mode{right:8px;bottom:8px;color:var(--muted);letter-spacing:.06em}',
     '.umb-busy{position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;gap:8px;min-width:min(260px,80%);padding:12px 14px;background:var(--bg);border:1px solid var(--line-strong);font-family:var(--font-mono);font-size:var(--step--2);color:var(--ink-2)}',
     '.umb-bar-track{height:3px;background:var(--line)}',
@@ -2552,6 +3051,22 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
     '.umb-tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
     '.umb-hint{font-family:var(--font-mono);font-size:var(--step--2);color:var(--muted);margin-left:auto}',
     '.umb-err{color:var(--warn)}',
+    '@media (max-width:640px){.umb-hint{margin-left:0;flex-basis:100%}}',
+    '.umb-step{display:grid;gap:2px;border-top:1px solid var(--fg);padding-top:10px;min-width:0}',
+    '.umb-step b{font-family:var(--font-mono);font-weight:500;font-size:var(--step--2);letter-spacing:.12em;text-transform:uppercase;color:var(--accent-ink)}',
+    '.umb-say{display:grid}',
+    '.umb-say p{grid-area:1/1;font-size:var(--step--1);color:var(--fg);line-height:1.5;visibility:hidden}',
+    '.umb-say p.on{visibility:visible}',
+    '.umb-tb .umb-play{min-width:calc(5ch + 22px)}',
+    '.umb-scrub{display:grid;gap:2px;min-width:0}',
+    '.umb-scrub .pf-range{display:block;margin-left:calc(5.5556% - 7px);width:calc(88.8889% + 14px)}',
+    '.umb-ticks{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));text-align:center}',
+    '.umb-ticks button{min-width:0;padding:2px 1px;background:none;border:0;border-top:1px solid var(--line-strong);font-family:var(--font-mono);font-size:var(--step--2);line-height:1.3;color:var(--muted);cursor:pointer;overflow-wrap:anywhere}',
+    '.umb-ticks button span{display:block}',
+    '.umb-ticks button:hover{color:var(--fg)}',
+    '.umb-ticks button[aria-current="step"]{color:var(--fg);border-top-color:var(--fg)}',
+    '.umb-ticks button:focus-visible{outline-offset:-2px}',
+    '@media (max-width:600px){.umb-ticks button span+span{display:none}}',
     '.umb-side{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;border-top:1px solid var(--fg);padding-top:12px}',
     '.umb-side h3{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--font-mono);font-weight:500;font-size:var(--step--1);letter-spacing:.14em}',
     '.umb-side p{font-size:var(--step--1);color:var(--ink-2)}',
@@ -2811,7 +3326,10 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
   /* ---------------- module ---------------- */
   PF.register('cypher-umbrella', function mount(root) {
     var h = PF.h, imgBase = root.dataset.imgBase || 'img/', mediaBase = root.dataset.mediaBase || 'media/';
-    var reduced = PF.reducedMotion(), st = 0, vi = 0, mode = 'pics', viewer = null, three = null, busy = false;
+    var Fold = window.PFUmbrellaFold, STEPS = Fold ? Fold.STEPS : [{ n: '', t: '' }], LAST = STEPS.length - 1;
+    var STATE_STEP = [0, 5, LAST]; // the timeline steps that are the CAD's FLIGHT, MID and STOWED states
+    var reduced = PF.reducedMotion(), st = 0, vi = 0, mode = 'fold', viewer = null, three = null, busy = false;
+    var fold = null, foldCv = null, foldBusy = false, foldK = 0, tNow = 0, stepShown = -1, animTarget = null;
     var built = [], pending = [], SW = 0, SH = 0, liveT = 0;
     var wrap = h('div', { class: 'umb' });
     var live = h('p', { class: 'visually-hidden', 'aria-live': 'polite' });
@@ -2824,10 +3342,10 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
     });
     var segId = PF.id('umb-state');
     var stateSeg = h('div', { class: 'pf-seg', role: 'group', 'aria-labelledby': segId }, stateBtns);
-    var loadBtn = h('button', { type: 'button', class: 'pf-btn pf-btn--solid umb-load', onclick: start3D }, 'Load interactive 3D (≈ 2 MB per state)');
-    var picsBtn = h('button', { type: 'button', 'aria-pressed': 'true', onclick: function () { setMode('pics'); } }, 'Renders');
-    var glBtn = h('button', { type: 'button', 'aria-pressed': 'false', onclick: function () { setMode('gl'); } }, '3D');
-    var modeSeg = h('div', { class: 'pf-seg', role: 'group', 'aria-label': 'View', hidden: true }, [glBtn, picsBtn]);
+    var loadBtn = h('button', { type: 'button', class: 'pf-btn pf-btn--solid umb-load', hidden: true, onclick: function () { startFold(); } }, 'Retry');
+    var foldBtn = h('button', { type: 'button', 'aria-pressed': 'true', onclick: function () { setMode('fold'); } }, 'Close & stow');
+    var glBtn = h('button', { type: 'button', 'aria-pressed': 'false', onclick: function () { setMode('gl'); } }, '3D CAD');
+    var modeSeg = h('div', { class: 'pf-seg', role: 'group', 'aria-label': 'View' }, [foldBtn, glBtn]);
     var bar = h('div', { class: 'umb-bar' }, [
       h('div', { class: 'umb-grp' }, [h('span', { class: 'umb-k', id: segId }, 'Fold state'), stateSeg]),
       h('div', { class: 'umb-grp' }, [loadBtn, modeSeg])
@@ -2839,9 +3357,9 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
       var d = IMG[k];
       imgs[k] = h('img', { src: imgBase + d.f, alt: d.alt, width: d.w, height: d.h, loading: 'lazy', decoding: 'async', hidden: true });
     });
-    var pics = h('div', { class: 'umb-pics' }, Object.keys(imgs).map(function (k) { return imgs[k]; }));
-    var tag = h('span', { class: 'umb-tag' }, 'D0.3 · FLIGHT');
-    var modeTag = h('span', { class: 'umb-mode' }, 'Render');
+    var pics = h('div', { class: 'umb-pics', hidden: true }, Object.keys(imgs).map(function (k) { return imgs[k]; }));
+    var tag = h('span', { class: 'umb-tag' }, 'Step 1 / ' + STEPS.length + ' · ' + STEPS[0].n);
+    var modeTag = h('span', { class: 'umb-mode' }, 'Animation · drawn');
     var busyTxt = h('span', null, ''), busyFill = h('div', { class: 'umb-bar-fill' });
     // progress text is visual only; the single live region announces start and finish
     var busyBox = h('div', { class: 'umb-busy', hidden: true }, [busyTxt, h('div', { class: 'umb-bar-track' }, busyFill)]);
@@ -2859,7 +3377,25 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
       h('span', { class: 'umb-hint' }, 'Drag to orbit · click, then scroll to zoom · arrow keys')
     ]);
     function setAuto(on) { rotBtn.setAttribute('aria-pressed', String(on)); }
-    var fig = h('div', { class: 'umb-fig' }, [stage, viewChips, cap, tb, err]);
+
+    /* --- close & stow controls --- */
+    // all step texts share one grid cell, so the box keeps the height of the longest and nothing below it jumps
+    var stepB = h('b'), stepPs = STEPS.map(function (s) { return h('p', null, s.t); });
+    var stepBox = h('div', { class: 'umb-step' }, [stepB, h('div', { class: 'umb-say' }, stepPs)]);
+    var prevBtn = h('button', { type: 'button', class: 'pf-btn pf-btn--sm', onclick: function () { go(-1); } }, '← Prev');
+    var playBtn = h('button', { type: 'button', class: 'pf-btn pf-btn--sm pf-btn--solid umb-play', 'aria-pressed': 'false', onclick: togglePlay }, 'Play');
+    var nextBtn = h('button', { type: 'button', class: 'pf-btn pf-btn--sm', onclick: function () { go(1); } }, 'Next →');
+    if (reduced) { playBtn.disabled = true; playBtn.title = 'Play is off with reduced motion; use Next.'; }
+    var scIn = h('input', { class: 'pf-range', type: 'range', min: 0, max: LAST * 100, step: 1, value: 0, 'aria-label': 'Close and stow sequence' });
+    var ticks = h('div', { class: 'umb-ticks' }, STEPS.map(function (s, i) {
+      return h('button', { type: 'button', 'aria-label': 'Step ' + (i + 1) + ': ' + s.n, onclick: function () { jump(i); } }, [h('span', { 'aria-hidden': 'true' }, String(i + 1)), h('span', { 'aria-hidden': 'true' }, s.n)]);
+    }));
+    var scrub = h('div', { class: 'umb-scrub' }, [scIn, ticks]);
+    var tbFold = h('div', { class: 'umb-tb' }, [prevBtn, playBtn, nextBtn,
+      h('button', { type: 'button', class: 'pf-btn pf-btn--sm', onclick: function () { if (fold) fold.fit(); } }, 'Reset view'),
+      h('span', { class: 'umb-hint' }, 'Drag to orbit · click, then scroll to zoom · arrow keys')
+    ]);
+    var fig = h('div', { class: 'umb-fig' }, [stage, stepBox, scrub, tbFold, viewChips, cap, tb, err]);
 
     /* --- side panel (per state) --- */
     var sTitle = h('span', null, 'FLIGHT');
@@ -2893,7 +3429,7 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
         chk('The stowed bundle fits its Ø90 × 250 mm case')
       ]),
       h('p', { class: 'umb-small' }, [
-        'Mass: ', h('b', null, '435.8\u00a0g'), ' modelled + ', h('b', null, '60\u00a0g'), ' allowance = ', h('b', null, '495.8\u00a0g'), ' flying; the case is ', h('b', null, '199.1\u00a0g'),
+        'Mass: ', h('b', null, '435.8 g'), ' modelled + ', h('b', null, '60 g'), ' allowance = ', h('b', null, '495.8 g'), ' flying; the case is ', h('b', null, '199.1 g'),
         '. Bought parts in the bill: BrotherHobby Avenger LR 2004 1650KV motors, GEPRC TAKER G4 45A AIO, 2S Molicel P28A cells and 0.93 oz silpoly membrane.'
       ]),
       h('p', { class: 'umb-cap' }, 'CYPHER did not design it on its own; its parts were specified by hand. Concept geometry: nothing here is analysed for strength or flight.')
@@ -2967,8 +3503,8 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
     }
     function refresh() {
       var s = STATES[st], b = built[st];
-      stateBtns.forEach(function (bt, i) { bt.setAttribute('aria-pressed', i === st ? 'true' : 'false'); });
-      tag.textContent = 'D0.3 · ' + s.key;
+      stateBtns.forEach(function (bt, i) { bt.setAttribute('aria-pressed', (mode === 'fold' ? foldK === STATE_STEP[i] : i === st) ? 'true' : 'false'); });
+      if (mode !== 'fold') tag.textContent = 'D0.3 · ' + s.key;
       sTitle.textContent = s.key;
       sDesc.textContent = s.desc;
       kvBox.textContent = bboxTxt(b && b.bb ? b.bb : s.bbox);
@@ -2979,7 +3515,11 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
       if (b) kvSrc.textContent = String(b.shells);
       var v = s.views[vi];
       cap.textContent = '';
-      if (mode === 'gl') {
+      if (mode === 'fold') {
+        cap.appendChild(h('b', null, 'Illustrative animation drawn for this page from the D0.3 design.'));
+        cap.appendChild(document.createTextNode(' The CAD defines the flight, mid-fold and stowed states; the motion between them, the order of steps, the case handling and the hand are drawn stand-ins. Concept geometry; not analysed for strength or flight.'));
+        modeTag.textContent = 'Animation · drawn';
+      } else if (mode === 'gl') {
         cap.appendChild(h('b', null, 'D0.3 · ' + s.key)); cap.appendChild(document.createTextNode(' · display mesh, ' + n0(s.tris) + ' triangles, flat shaded in site greys.' + (s.key === 'FLIGHT' ? ' The canopy membrane is drawn see-through.' : s.key === 'STOWED' ? ' The case is drawn see-through.' : '')));
         modeTag.textContent = '3D · display mesh';
       } else {
@@ -2990,33 +3530,55 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
       layoutPics();
     }
     function setState(i) {
+      if (mode === 'fold') { jump(STATE_STEP[i]); return; }
       if (i === st) return;
       st = i; vi = 0; renderChips(); refresh();
       var s = STATES[i];
       say(s.key + ' state. Bounding box ' + bboxTxt(s.bbox) + ' mm.');
       if (mode === 'gl') show3D(i);
     }
+    function applyMode() {
+      foldBtn.setAttribute('aria-pressed', String(mode === 'fold')); glBtn.setAttribute('aria-pressed', String(mode === 'gl'));
+      if (foldCv) foldCv.hidden = mode !== 'fold';
+      if (three) three.cv.hidden = mode !== 'gl';
+      tb.hidden = mode !== 'gl';
+      stepBox.hidden = scrub.hidden = tbFold.hidden = mode !== 'fold';
+      if (viewer) viewer.active(mode === 'gl');
+      if (fold) fold.active(mode === 'fold');
+      if (mode === 'fold') showStep(foldK, false);
+      renderChips(); refresh();
+    }
     function setMode(m) {
       if (m === mode) return;
-      mode = m;
-      picsBtn.setAttribute('aria-pressed', String(m === 'pics')); glBtn.setAttribute('aria-pressed', String(m === 'gl'));
-      if (three) three.cv.hidden = m !== 'gl';
-      tb.hidden = m !== 'gl';
-      if (viewer) viewer.active(m === 'gl');
-      renderChips(); refresh();
-      if (m === 'gl') show3D(st); else setBusy(null);
+      if (fold && fold.playing()) { fold.stop(); onTime(fold.time(), false); }
+      mode = m; applyMode();
+      if (m === 'gl') { if (!three) start3D(); else show3D(st); }
+      else setBusy(m === 'fold' && foldBusy ? 'Loading the animation…' : null, 0.5);
+      if (m === 'fold') say('Close and stow animation. ' + STEPS[foldK].t);
+      else if (m === 'gl') say('3D CAD view.');
     }
     function setBusy(txt, frac) {
       busyBox.hidden = !txt;
       if (txt) { busyTxt.textContent = txt; busyFill.style.width = Math.round(PF.clamp(frac || 0, 0, 1) * 100) + '%'; }
     }
-    function fail(msg, final) {
+    // the animation could not start: the renders are the fallback, with a Retry
+    function failFold(msg, final) {
+      foldBusy = false; setBusy(null);
+      err.hidden = false;
+      err.textContent = 'The animation is unavailable here: ' + msg + '. The renders above show the three CAD states' + (final ? '.' : '; press Retry to try again.');
+      loadBtn.hidden = false; loadBtn.disabled = !!final; loadBtn.textContent = final ? 'Animation unavailable in this browser' : 'Retry';
+      modeSeg.hidden = true;
+      mode = 'pics'; applyMode();
+      say('Animation unavailable. Renders shown.');
+    }
+    // the 3D CAD view could not start: go back to the animation (or the renders)
+    function fail3D(msg, final) {
       busy = false; setBusy(null);
       err.hidden = false;
-      err.textContent = '3D is unavailable here: ' + msg + '. The renders above show the same three states' + (three ? '; press 3D to try again.' : '.');
-      loadBtn.disabled = !!final; loadBtn.textContent = final ? '3D unavailable in this browser' : 'Try 3D again';
-      if (mode === 'gl') { mode = 'gl-failed'; setMode('pics'); }
-      say('3D view unavailable. Renders shown.');
+      err.textContent = '3D CAD is unavailable here: ' + msg + '. ' + (fold ? 'The animation shows the same three states' : 'The renders above show the same three states') + (final ? '.' : '; press 3D CAD to try again.');
+      if (final) glBtn.disabled = true;
+      if (mode === 'gl') { mode = fold ? 'fold' : 'pics'; applyMode(); }
+      say('3D CAD view unavailable.');
     }
     function meshFor(i) {
       if (!pending[i]) {
@@ -3045,50 +3607,159 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
             }
             setBusy(null); err.hidden = true; viewer.show(built[i], STATES[i]); refresh();
             say(STATES[i].key + ' state loaded in 3D.');
-          } catch (e) { fail('the mesh could not be built'); }
+          } catch (e) { fail3D('the mesh could not be built'); }
         }, 30);
-      }, function (e) { if (i === st) fail(e.message); });
+      }, function (e) { if (i === st && mode === 'gl') fail3D(e.message); });
     }
+    // 3D CAD: loaded only when it is first chosen
     function start3D() {
-      if (busy) return;
+      if (busy || three) return;
       err.hidden = true;
       var canvas = h('canvas', { class: 'umb-gl', tabindex: '0', role: 'img', 'aria-label': 'Interactive 3D view of the umbrella. Drag to orbit, arrow keys rotate, plus and minus zoom, 0 resets.' });
       var gl = glContext(canvas);
-      if (!gl) { fail('this browser could not start WebGL', true); return; }
-      busy = true; loadBtn.disabled = true; loadBtn.textContent = 'Loading 3D…';
-      mode = 'gl';
-      pics.hidden = true; viewChips.hidden = true; modeTag.textContent = '3D · display mesh';
+      if (!gl) { fail3D('this browser could not start WebGL', true); return; }
+      busy = true;
       setBusy('Loading three.js r147…', 0.05);
-      say('Loading the 3D view.');
+      say('Loading the 3D CAD view.');
       meshFor(st);
       loadThree().then(function (T) {
+        canvas.hidden = mode !== 'gl';
         stage.insertBefore(canvas, tag);
         three = { T: T, cv: canvas };
         viewer = Viewer(T, canvas, gl, stage, reduced, setAuto);
         viewer.theme(PF.colors());
         viewer.size(SW, SH - 2);
         busy = false;
-        loadBtn.hidden = true; modeSeg.hidden = false;
-        mode = 'pics'; setMode('gl');
-      }, function (e) { mode = 'pics'; renderChips(); refresh(); fail(e.message); });
+        viewer.active(mode === 'gl');
+        if (mode === 'gl') show3D(st);
+      }, function (e) { fail3D(e.message); });
+    }
+
+    /* --- close & stow: timeline --- */
+    function stepOf(t) { return Math.max(0, Math.min(LAST, Math.round(t))); }
+    function stateOf(k) { return k <= 2 ? 0 : k <= 5 ? 1 : 2; }
+    function showStep(k, announce) {
+      var lbl = 'Step ' + (k + 1) + ' of ' + STEPS.length + ' · ' + STEPS[k].n;
+      if (stepB.textContent !== lbl) stepB.textContent = lbl;
+      stepPs.forEach(function (p, i) { p.classList.toggle('on', i === k); });
+      [].forEach.call(ticks.children, function (b, i) { if (i === k) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+      scIn.setAttribute('aria-valuetext', 'Step ' + (k + 1) + ' of ' + STEPS.length + ': ' + STEPS[k].n);
+      if (mode === 'fold') tag.textContent = 'Step ' + (k + 1) + ' / ' + STEPS.length + ' · ' + STEPS[k].n;
+      if (announce && k !== stepShown) say('Step ' + (k + 1) + ' of ' + STEPS.length + '. ' + STEPS[k].t);
+      stepShown = k;
+      var ns = stateOf(k), changed = ns !== st || k !== foldK;
+      foldK = k;
+      if (mode === 'fold' && changed) { if (ns !== st) { st = ns; vi = 0; } refresh(); }
+      setAria();
+    }
+    function syncButtons() {
+      var playing = fold && fold.playing();
+      playBtn.textContent = playing ? 'Pause' : 'Play';
+      playBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      prevBtn.disabled = !fold || (tNow <= 0.001 && !playing); nextBtn.disabled = !fold || (tNow >= LAST - 0.001 && !playing);
+    }
+    function onTime(t, moving) {
+      tNow = t; scIn.value = String(Math.round(t * 100));
+      var k = moving && animTarget !== null ? Math.round(animTarget) : stepOf(t);
+      if (moving && animTarget !== null && Math.abs(animTarget - t) > 0.5) k = stepOf(t + (animTarget > t ? 0.49 : -0.49));
+      showStep(k, !moving);
+      if (!moving) { animTarget = null; syncButtons(); }
+    }
+    function animTo(t) {
+      if (!fold) return;
+      animTarget = t;
+      fold.animateTo(t, function () { onTime(fold.time(), false); });
+      if (reduced) onTime(fold.time(), false);
+      syncButtons();
+    }
+    function go(d) {
+      if (!fold) return;
+      var t = fold.time(), base = d > 0 ? Math.floor(t + 1e-6) : Math.ceil(t - 1e-6);
+      animTo(PF.clamp(base + d, 0, LAST));
+    }
+    function jump(k) { if (fold) animTo(k); }
+    function togglePlay() {
+      if (!fold || reduced) return;
+      if (fold.playing()) { fold.stop(); onTime(fold.time(), false); return; }
+      if (fold.time() >= LAST - 0.001) { fold.seek(0); onTime(0, false); }
+      say('Playing the close and stow sequence.');
+      animTo(LAST);
+    }
+    scIn.addEventListener('input', function () { if (!fold) return; animTarget = null; fold.seek(+scIn.value / 100); onTime(fold.time(), false); });
+    scIn.addEventListener('change', function () { if (fold) say('Step ' + (stepOf(fold.time()) + 1) + ' of ' + STEPS.length + '. ' + STEPS[stepOf(fold.time())].t); });
+    function setAria() {
+      if (foldCv) foldCv.setAttribute('aria-label', 'Animation of the umbrella closing and going into its case, ' + stepB.textContent + '. Drag to orbit, arrow keys rotate, plus and minus zoom, 0 resets.');
+    }
+    // the sequence plays once by itself the first time the animation is half on screen (never with reduced motion)
+    var autoDone = reduced;
+    function autoPlayOnce() {
+      if (autoDone || !fold) return;
+      var off = null, fired = false;
+      off = PF.visible(stage, function (v) {
+        if (!v || autoDone) return;
+        autoDone = true; fired = true;
+        if (off) off();
+        if (mode === 'fold' && !fold.playing() && fold.time() <= 0.001) togglePlay();
+      }, 0.5);
+      if (fired && off) off();
+    }
+    function startFold() {
+      if (foldBusy || fold) return;
+      if (!Fold) { failFold('the animation script did not load', true); return; }
+      err.hidden = true; loadBtn.hidden = true; modeSeg.hidden = false;
+      var canvas = h('canvas', { class: 'umb-gl', tabindex: '0', role: 'img' });
+      var gl = glContext(canvas);
+      if (!gl) { failFold('this browser could not start WebGL', true); return; }
+      foldBusy = true;
+      if (mode === 'pics') { mode = 'fold'; applyMode(); }
+      setBusy('Loading three.js r147…', 0.1);
+      say('Loading the animation.');
+      loadThree().then(function (T) {
+        if (mode === 'fold') setBusy('Building the model…', 0.9);
+        setTimeout(function () {
+          try {
+            canvas.hidden = mode !== 'fold';
+            stage.insertBefore(canvas, tag);
+            foldCv = canvas;
+            fold = Fold(T, canvas, gl, { stage: stage, reduced: reduced, time: onTime });
+            fold.theme(PF.colors());
+            fold.size(SW, SH - 2);
+            fold.active(mode === 'fold');
+            foldBusy = false;
+            if (mode === 'fold') setBusy(null);
+            // check hook: pose the animation at timeline time t (0 = Flight … 8 = Case closed) and render it
+            root.__umbFold = fold;
+            root.__umbSeek = function (t) { animTarget = null; fold.seek(t); onTime(fold.time(), false); return fold.debug(); };
+            showStep(stepOf(fold.time()), false); syncButtons();
+            say('Animation loaded: close and stow, ' + STEPS.length + ' steps.');
+            autoPlayOnce();
+          } catch (e) {
+            if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+            fold = null; foldCv = null;
+            failFold('the model could not be built');
+          }
+        }, 20);
+      }, function (e) { failFold(e.message); });
     }
 
     PF.resize(stage, function (w) {
       SW = w;
-      var hh = Math.round(PF.clamp(w * 0.6, 260, 500));
+      var hh = Math.round(PF.clamp(w * 0.6, 280, 520));
       if (hh !== SH) { SH = hh; stage.style.height = hh + 'px'; }
       layoutPics();
       if (viewer) viewer.size(SW, SH - 2);
+      if (fold) fold.size(SW, SH - 2);
     });
     function themeCls() { wrap.classList.toggle('umb-dark', PF.isDark()); }
     themeCls();
-    PF.onTheme(function (c) { themeCls(); drawChart(); if (viewer) viewer.theme(c); });
+    PF.onTheme(function (c) { themeCls(); drawChart(); if (viewer) viewer.theme(c); if (fold) fold.theme(c); });
 
-    // 3D is the default view: start loading it as the lab comes near the screen; the pictures stay as the fallback.
-    (function autoStart3D() {
-      if (!('IntersectionObserver' in window)) { start3D(); return; }
+    // "Close & stow" is the default view: it starts loading as the lab comes near the screen (3D CAD loads when chosen);
+    // the render pictures stay as the fallback.
+    (function autoStart() {
+      if (!('IntersectionObserver' in window)) { startFold(); return; }
       var io = new IntersectionObserver(function (es) {
-        if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); if (!three && !busy) start3D(); }
+        if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); if (!fold && !foldBusy && mode === 'fold') startFold(); }
       }, { rootMargin: '400px 0px' });
       io.observe(wrap);
     })();
@@ -3189,7 +3860,7 @@ img.inv, .lb-frame img.inv { filter: invert(1) hue-rotate(180deg); }
     });
     [mIn, fmIn, etaIn].forEach(function (el) { el.addEventListener('input', calc); });
 
-    renderChips(); refresh(); calc();
+    applyMode(); syncButtons(); calc();
     quiet = false;
   });
 })();
